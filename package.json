@@ -2,8 +2,8 @@
   "name": "freellmapi-vscode",
   "displayName": "FreeLLMAPI for VS Code",
   "description": "Bring FreeLLMAPI's model router (auto, fusion, 70+ open models) into VS Code Chat & Agent mode — zero config, secure API-key storage, streaming, and full tool calling support.",
-  "version": "0.1.4",
-  "publisher": "rolando-s-solutions",
+  "version": "0.1.6",
+  "publisher": "Rolando-s-Solutions",
   "license": "MIT",
   "engines": {
     "vscode": "^1.104.0"
@@ -31,6 +31,14 @@
         "title": "FreeLLMAPI: Configure Connection"
       }
     ],
+    "chatParticipants": [
+      {
+        "id": "freellmapi.chat",
+        "name": "FreeLLMAPI",
+        "fullName": "FreeLLMAPI Chat",
+        "description": "Chat with a selected FreeLLMAPI model and rate its responses."
+      }
+    ],
     "configuration": {
       "title": "FreeLLMAPI",
       "properties": {
@@ -44,11 +52,11 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/rolandossolutions/freellmapi.git"
+    "url": "https://github.com/Rolando-s-Solutions/freellmapi.git"
   },
-  "homepage": "https://github.com/rolandossolutions/freellmapi#readme",
+  "homepage": "https://github.com/Rolando-s-Solutions/freellmapi#readme",
   "bugs": {
-    "url": "https://github.com/rolandossolutions/freellmapi/issues"
+    "url": "https://github.com/Rolando-s-Solutions/freellmapi/issues"
   },
   "icon": "assets/icon.png",
   "galleryBanner": {

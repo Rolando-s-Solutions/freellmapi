@@ -1,5 +1,6 @@
 import * as vscode from 'vscode';
 import { DEFAULT_BASE_URL, normalizeBaseUrl } from './apiUtils';
+import { createFeedbackChatParticipant } from './chatParticipant';
 import { FreeLLMAPIProvider } from './provider';
 
 const API_KEY_SECRET = 'freellmapi.apiKey';
@@ -9,6 +10,7 @@ export function activate(context: vscode.ExtensionContext): void {
 	context.subscriptions.push(
 		vscode.lm.registerLanguageModelChatProvider('freellmapi', provider),
 		provider,
+		createFeedbackChatParticipant(context),
 		vscode.commands.registerCommand('freellmapi.configure', () => configureConnection(context, provider))
 	);
 }

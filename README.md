@@ -21,6 +21,7 @@ Bring **FreeLLMAPI's model router (auto, fusion, 70+ open models)** into **VS Co
 | 🔍 **Auto model discovery** | Fetches live model list from `/v1/models?execution_status=ready` |
 | ⚡ **One-command setup** | `FreeLLMAPI: Configure Connection` — done |
 | 🎯 **Per-model capabilities** | Tool calling, vision, context length shown in model picker |
+| 👍 **Response feedback** | Use `@FreeLLMAPI` for chat responses with VS Code's thumbs feedback; ratings are stored locally only |
 
 ---
 
@@ -57,6 +58,8 @@ Bring **FreeLLMAPI's model router (auto, fusion, 70+ open models)** into **VS Co
 ### Chat Mode
 Standard conversation — pick any FreeLLMAPI model.
 
+To rate a response, select a FreeLLMAPI model in the model picker and address the prompt to **@FreeLLMAPI**. VS Code's thumbs-up/down feedback is recorded locally with the model ID and timestamp; the feedback record excludes prompt and response content, and ratings are not sent to the API. Generation requests still go to your configured FreeLLMAPI endpoint. The existing model-provider flow remains available as before.
+
 ### Agent Mode (Tool Calling)
 1. Select a **tool-capable** model (e.g., `auto`, or any model with 🛠 badge)
 2. Toggle **Agent** mode in Chat panel
@@ -86,6 +89,7 @@ Change anytime via **FreeLLMAPI: Configure Connection**.
 - **API key**: Stored in VS Code [SecretStorage](https://code.visualstudio.com/api/references/extension-api#SecretStorage) — encrypted at rest, never synced, never in `settings.json`
 - **Base URL**: User setting (not secret)
 - **No telemetry**: Extension collects zero usage data
+- **Response feedback**: Ratings submitted to `@FreeLLMAPI` are stored in VS Code extension state on this machine. The record contains the rating, model ID, timestamp, and an opaque response ID; it excludes prompt/response content, and ratings are not transmitted.
 - **Local-first**: All requests go to your FreeLLMAPI instance
 
 ---
