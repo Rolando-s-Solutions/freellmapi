@@ -2,8 +2,8 @@
   "name": "freellmapi-vscode",
   "displayName": "FreeLLMAPI for VS Code",
   "description": "Bring FreeLLMAPI's model router (auto, fusion, 70+ open models) into VS Code Chat & Agent mode — zero config, secure API-key storage, streaming, and full tool calling support.",
-  "version": "0.1.4",
-  "publisher": "rolando-s-solutions",
+  "version": "0.2.0",
+  "publisher": "Rolando-s-Solutions",
   "license": "MIT",
   "engines": {
     "vscode": "^1.104.0"
@@ -29,6 +29,22 @@
       {
         "command": "freellmapi.configure",
         "title": "FreeLLMAPI: Configure Connection"
+      },
+      {
+        "command": "freellmapi.refreshUsage",
+        "title": "FreeLLMAPI: Refresh Usage"
+      },
+      {
+        "command": "freellmapi.openWatchedTerminal",
+        "title": "FreeLLMAPI: Open Watched Terminal"
+      },
+      {
+        "command": "freellmapi.toggleTerminalWatcher",
+        "title": "FreeLLMAPI: Toggle Terminal Watcher"
+      },
+      {
+        "command": "freellmapi.fixLastTerminalError",
+        "title": "FreeLLMAPI: Fix Last Terminal Error"
       }
     ],
     "configuration": {
@@ -38,17 +54,40 @@
           "type": "string",
           "default": "http://127.0.0.1:31415/v1",
           "description": "FreeLLMAPI OpenAI-compatible API base URL. Use /v1 for local server installs or the desktop app URL."
+        },
+        "freellmapi.terminalWatcher.mode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "dedicated",
+            "all"
+          ],
+          "default": "dedicated",
+          "description": "Which VS Code terminals to watch for console errors: 'dedicated' (opened via FreeLLMAPI: Open Watched Terminal), 'all', or 'off'."
+        },
+        "freellmapi.terminalWatcher.model": {
+          "type": "string",
+          "default": "auto",
+          "description": "FreeLLMAPI model ID used when generating inline terminal fix tips."
+        },
+        "freellmapi.terminalWatcher.errorPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Optional additional JavaScript regular expressions to detect live errors in long-running terminal processes."
         }
       }
     }
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/rolandossolutions/freellmapi.git"
+    "url": "https://github.com/Rolando-s-Solutions/freellmapi.git"
   },
-  "homepage": "https://github.com/rolandossolutions/freellmapi#readme",
+  "homepage": "https://github.com/Rolando-s-Solutions/freellmapi#readme",
   "bugs": {
-    "url": "https://github.com/rolandossolutions/freellmapi/issues"
+    "url": "https://github.com/Rolando-s-Solutions/freellmapi/issues"
   },
   "icon": "assets/icon.png",
   "galleryBanner": {
