@@ -76,17 +76,19 @@ test('shouldTriggerOnExit triggers only on non-zero non-SIGINT exit codes (AC-3)
 	assert.equal(shouldTriggerOnExit(undefined), false);
 });
 
-test('buildTerminalFixPrompt builds structured markdown with command, cwd, status, and output (AC-5)', () => {
+test('buildTerminalFixPrompt instructs agent to fix the failing file and lists detected file locations (AC-5)', () => {
 	const exitPrompt = buildTerminalFixPrompt({
 		commandLine: 'npm test',
 		cwd: '/workspace/app',
 		exitCode: 1,
-		output: 'AssertionError: expected 1 to equal 2',
+		output: 'AssertionError: expected 1 to equal 2\n    at check (src/math.ts:14:9)',
 		trigger: 'exit',
 		timestamp: 1000
 	});
+	assert.match(exitPrompt, /Fix this terminal error directly in the file\(s\)/);
 	assert.match(exitPrompt, /`npm test`/);
 	assert.match(exitPrompt, /\/workspace\/app/);
+	assert.match(exitPrompt, /`src\/math\.ts:14`/);
 	assert.match(exitPrompt, /Exit code: 1/);
 	assert.match(exitPrompt, /AssertionError: expected 1 to equal 2/);
 

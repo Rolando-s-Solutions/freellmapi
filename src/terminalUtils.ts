@@ -198,16 +198,47 @@ function findLastErrorIndex(lines: readonly string[], customPatterns: readonly s
 	return -1;
 }
 
+const FILE_LOCATION_PATTERNS: readonly RegExp[] = [
+	// TypeScript/MSVC: src/index.ts(12,5)
+	/([A-Za-z0-9_./-]+\.[A-Za-z0-9]+)\((\d+)(?:,\d+)?\)/g,
+	// Python: File "/path/app.py", line 12
+	/File "([^"]+)", line (\d+)/g,
+	// JS/TS/Go/Rust/GCC: src/user.ts:14:9 or /abs/path/app.js:12
+	/(?:^|[\s(])((?:\/|\.{1,2}\/|[A-Za-z0-9_-]+\/)[A-Za-z0-9_./-]+\.[A-Za-z0-9]+):(\d+)(?::\d+)?/g
+];
+
+export function extractErrorFileLocations(output: string): string[] {
+	const found = new Set<string>();
+	for (const pattern of FILE_LOCATION_PATTERNS) {
+		pattern.lastIndex = 0;
+		let match: RegExpExecArray | null;
+		while ((match = pattern.exec(output)) !== null) {
+			const filePath = match[1];
+			const line = match[2];
+			if (!filePath || filePath.startsWith('node:') || filePath.includes('node_modules/')) {
+				continue;
+			}
+			found.add(line ? `${filePath}:${line}` : filePath);
+			if (found.size >= 5) {
+				return [...found];
+			}
+		}
+	}
+	return [...found];
+}
+
 export function buildTerminalFixPrompt(error: TerminalErrorContext): string {
 	const command = error.commandLine.trim() || '(unknown command)';
 	const status = error.trigger === 'exit' && typeof error.exitCode === 'number'
 		? `Exit code: ${error.exitCode}`
 		: 'Status: error detected in running process';
+	const fileLocations = extractErrorFileLocations(error.output);
 	const lines = [
-		'A terminal command produced an error. Please explain the root cause briefly and propose minimal fixes.',
+		'Fix this terminal error directly in the file(s) where it occurs. Inspect the referenced file(s), apply the minimal code fix directly to the file, and briefly summarize what you changed.',
 		'',
 		`- Command: \`${command}\``,
 		...(error.cwd ? [`- Working directory: \`${error.cwd}\``] : []),
+		...(fileLocations.length > 0 ? [`- Referenced file(s): ${fileLocations.map(loc => `\`${loc}\``).join(', ')}`] : []),
 		`- ${status}`,
 		'',
 		'```text',
