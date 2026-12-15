@@ -183,7 +183,7 @@ function makeExecution(commandLine, chunks, cwd = '/repo') {
 
 test('filters terminals by mode (dedicated / all / off) and cleans up on close (AC-1, AC-3)', async () => {
 	const h = createHarness({ 'terminalWatcher.mode': 'dedicated' });
-	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 50 });
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 500 });
 
 	const regularTerm = { name: 'zsh', sentTexts: [] };
 	const watchedTerm = watcher.openWatchedTerminal();
@@ -269,7 +269,7 @@ test('coalesces multi-line live stream errors with debounce and suppresses dupli
 test('Fix in Chat opens workbench.action.chat.open and falls back to clipboard on failure (AC-5)', async () => {
 	const h = createHarness({ 'terminalWatcher.mode': 'all' });
 	h.setNextWarningResult('Fix in Chat');
-	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 50 });
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 500 });
 	const term = { name: 'zsh' };
 
 	const exec = makeExecution('npm test', ['AssertionError: 1 !== 2\n']);
@@ -316,7 +316,7 @@ test('Get Fix Tips calls FreeLLMAPI and requires modal confirmation before execu
 		};
 	};
 
-	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 50, fetchImpl: mockFetch });
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 500, fetchImpl: mockFetch });
 	const term = watcher.openWatchedTerminal();
 
 	// First run: user clicks Get Fix Tips -> Run Suggested Command -> Cancels modal.
@@ -370,7 +370,7 @@ test('redacts inline secrets from commandLine in Chat prompts and FreeLLMAPI pay
 		};
 	};
 	h.setNextWarningResult('Get Fix Tips');
-	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 50, fetchImpl: mockFetch });
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 500, fetchImpl: mockFetch });
 	const term = { name: 'zsh' };
 
 	const exec = makeExecution('API_KEY=inlineSecret99 curl -H "Authorization: Bearer myToken99999" https://example.test', ['Error: 401\n']);
@@ -531,6 +531,27 @@ test('drains trailing stream output on fast exit and supports SSE fallback in fe
 	await watcher.fixLastError();
 	const chatQuery = h.executedCommands.find(c => c.command === 'workbench.action.chat.open')?.args[0]?.query ?? '';
 	assert.match(chatQuery, /SyntaxError: trailing stderr line/);
+
+	watcher.dispose();
+});
+
+test('sends only the extracted error section rather than noisy preceding console output (T-16)', async () => {
+	const h = createHarness({ 'terminalWatcher.mode': 'all' });
+	h.setNextWarningResult('Fix in Chat');
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 500 });
+	const term = { name: 'zsh' };
+
+	const noisyPrefix = Array.from({ length: 25 }, (_, i) => `build info line ${i + 1}\n`).join('');
+	const exec = makeExecution('npm run build', [noisyPrefix, 'Error: Module not found: ./missing\n    at build.js:10:2\n']);
+	for (const fn of h.listeners.startExec) { fn({ terminal: term, execution: exec }); }
+	for (const fn of h.listeners.endExec) { fn({ terminal: term, execution: exec, exitCode: 1 }); }
+	await new Promise(r => setTimeout(r, 40));
+
+	const chatQuery = h.executedCommands.find(c => c.command === 'workbench.action.chat.open')?.args[0]?.query ?? '';
+	assert.doesNotMatch(chatQuery, /build info line 1\b/);
+	assert.doesNotMatch(chatQuery, /build info line 15\b/);
+	assert.match(chatQuery, /Error: Module not found: \.\/missing/);
+	assert.match(chatQuery, /at build\.js:10:2/);
 
 	watcher.dispose();
 });

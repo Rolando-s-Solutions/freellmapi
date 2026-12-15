@@ -3,6 +3,7 @@ import { DEFAULT_BASE_URL, errorMessageFromResponse, normalizeBaseUrl } from './
 import {
 	buildTerminalFixPrompt,
 	createOutputBuffer,
+	extractErrorSection,
 	matchesErrorPattern,
 	OutputBuffer,
 	parseFixTipsResponse,
@@ -38,6 +39,7 @@ interface ExecutionState {
 	debounceTimer?: ReturnType<typeof setTimeout>;
 	lastLiveTriggerAt: number;
 	liveTriggered: boolean;
+	ending: boolean;
 	ended: boolean;
 }
 
@@ -120,6 +122,8 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 
 	dispose(): void {
 		for (const state of this.activeExecutions.values()) {
+			state.ending = true;
+			state.ended = true;
 			if (state.debounceTimer) {
 				clearTimeout(state.debounceTimer);
 			}
@@ -196,6 +200,7 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 			buffer: createOutputBuffer(),
 			lastLiveTriggerAt: 0,
 			liveTriggered: false,
+			ending: false,
 			ended: false
 		};
 		this.activeExecutions.set(event.execution, state);
@@ -224,7 +229,7 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 	}
 
 	private scheduleLiveTrigger(state: ExecutionState): void {
-		if (state.ended || state.debounceTimer) {
+		if (state.ending || state.ended || state.debounceTimer) {
 			return;
 		}
 		const now = Date.now();
@@ -233,7 +238,7 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		}
 		state.debounceTimer = setTimeout(() => {
 			state.debounceTimer = undefined;
-			if (state.ended || !this.isTerminalWatched(state.terminal)) {
+			if (state.ending || state.ended || !this.isTerminalWatched(state.terminal)) {
 				return;
 			}
 			state.lastLiveTriggerAt = Date.now();
@@ -248,6 +253,7 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		if (!state) {
 			return;
 		}
+		state.ending = true;
 		if (state.debounceTimer) {
 			clearTimeout(state.debounceTimer);
 			state.debounceTimer = undefined;
@@ -292,7 +298,8 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		const apiKey = await this.context.secrets.get(API_KEY_SECRET);
 		const extraSecrets = apiKey ? [apiKey] : [];
 		const sanitizedCommand = redactSecrets(state.commandLine || '(unknown command)', extraSecrets);
-		const sanitizedOutput = redactSecrets(state.buffer.getText(), extraSecrets);
+		const rawOutput = redactSecrets(state.buffer.getText(), extraSecrets);
+		const sanitizedOutput = extractErrorSection(rawOutput, this.getCustomErrorPatterns());
 		const errorContext: TerminalErrorContext = {
 			commandLine: sanitizedCommand,
 			cwd: state.cwd,
@@ -394,7 +401,7 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		if (!response.ok) {
 			throw new Error(errorMessageFromResponse(response.status, await response.text(), apiKey));
 		}
-		const contentType = response.headers.get('content-type') ?? '';
+		const contentType = (response.headers.get('content-type') ?? '').toLowerCase();
 		if (contentType.includes('text/event-stream')) {
 			const content = await extractSseCompletionText(response.body);
 			return parseFixTipsResponse(content);

@@ -175,4 +175,19 @@ Base commit: b4e5226
   - Files: src/terminalWatcher.ts, test/terminalWatcher.test.cjs
   - Done when: `onExecutionEnd` briefly awaits `consumeStream` completion before ending so fast-failing commands don't lose output, `fetchFixTips` handles `text/event-stream` responses, all tests pass, and `freellmapi-vscode-0.2.0.vsix` is rebuilt.
 
+- [x] R-05 Fix drain-window live-trigger race & flaky test cooldown
+  - Target: src/terminalWatcher.ts, test/terminalWatcher.test.cjs
+  - Depends on: R-04
+  - Covers: F-10, FR-3, AC-6, NFR-3
+  - Files: src/terminalWatcher.ts, test/terminalWatcher.test.cjs
+  - Done when: `ExecutionState.ending` prevents live triggers during `finalizeExecutionEnd` drain, `dispose()` marks in-flight states `ended = true`, `content-type` SSE check is case-insensitive, `test/terminalWatcher.test.cjs` passes 3 consecutive `npm test` runs with zero flakiness, and `freellmapi-vscode-0.2.0.vsix` is rebuilt.
+
+- [x] T-16 Extract only the error section from terminal output
+  - Target: src/terminalUtils.ts, src/terminalWatcher.ts
+  - Depends on: R-05
+  - Covers: FR-2, AC-2
+  - Files: src/terminalUtils.ts, src/terminalWatcher.ts, test/terminalUtils.test.cjs, test/terminalWatcher.test.cjs
+  - API Contract: `export function extractErrorSection(output: string, customPatterns?: readonly string[]): string`
+  - Done when: unit tests prove noisy build logs before an error are trimmed (keeping up to 3 lines before the error + the error/stack-trace block, capped at 40 lines / 3,000 chars), fallback returns last 20 lines when no pattern matches, and `TerminalErrorWatcher` sends only the extracted error section to Chat and FreeLLMAPI.
+
 Status: TASKS READY

@@ -3,6 +3,7 @@ const test = require('node:test');
 const {
 	buildTerminalFixPrompt,
 	createOutputBuffer,
+	extractErrorSection,
 	matchesErrorPattern,
 	parseFixTipsResponse,
 	redactSecrets,
@@ -118,4 +119,29 @@ test('parseFixTipsResponse parses plain JSON, fenced JSON, and falls back on mar
 	assert.match(fallback.summary, /typo/);
 	assert.equal(fallback.suggestedCommand, undefined);
 	assert.match(fallback.rawMarkdown, /Fix the import path/);
+});
+
+test('extractErrorSection trims noisy preceding logs and keeps only the error section (T-16)', () => {
+	const noisyLogs = Array.from({ length: 30 }, (_, i) => `[info] compiling file ${i + 1}.ts`);
+	const errorBlock = [
+		'TypeError: Cannot read properties of undefined (reading "id")',
+		'    at parseUser (src/user.ts:14:9)',
+		'    at main (src/index.ts:42:3)'
+	];
+	const fullOutput = [...noisyLogs, ...errorBlock].join('\n');
+	const extracted = extractErrorSection(fullOutput);
+
+	assert.doesNotMatch(extracted, /compiling file 1\.ts/);
+	assert.doesNotMatch(extracted, /compiling file 20\.ts/);
+	assert.match(extracted, /compiling file 28\.ts/);
+	assert.match(extracted, /TypeError: Cannot read properties of undefined/);
+	assert.match(extracted, /at main \(src\/index\.ts:42:3\)/);
+
+	// Fallback when no error pattern matches: returns last 20 lines only.
+	const plainLines = Array.from({ length: 35 }, (_, i) => `step ${i + 1}`);
+	const plainExtracted = extractErrorSection(plainLines.join('\n'));
+	assert.doesNotMatch(plainExtracted, /\bstep 1\b/);
+	assert.doesNotMatch(plainExtracted, /\bstep 15\b/);
+	assert.match(plainExtracted, /\bstep 16\b/);
+	assert.match(plainExtracted, /\bstep 35\b/);
 });

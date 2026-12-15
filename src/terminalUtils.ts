@@ -21,6 +21,10 @@ export interface OutputBuffer {
 
 const DEFAULT_MAX_LINES = 100;
 const DEFAULT_MAX_CHARS = 8_000;
+const ERROR_CONTEXT_BEFORE = 3;
+const ERROR_SECTION_MAX_LINES = 40;
+const ERROR_SECTION_MAX_CHARS = 3_000;
+const FALLBACK_TAIL_LINES = 20;
 
 /** Removes CSI/OSC/VT100 terminal escape sequences and normalizes CRLF to LF. */
 // eslint-disable-next-line no-control-regex
@@ -143,6 +147,55 @@ export function matchesErrorPattern(line: string, customPatterns: readonly strin
 
 export function shouldTriggerOnExit(exitCode: number | undefined): boolean {
 	return typeof exitCode === 'number' && Number.isFinite(exitCode) && exitCode !== 0 && exitCode !== 130;
+}
+
+/**
+ * Extracts only the error section (up to 3 context lines before the first matching error line
+ * through the error/stack-trace block, capped at 40 lines / 3,000 chars). Falls back to the
+ * last 20 lines when a non-zero exit produced no explicit error pattern match.
+ */
+export function extractErrorSection(
+	output: string,
+	customPatterns: readonly string[] = []
+): string {
+	const trimmed = output.trim();
+	if (!trimmed) {
+		return '';
+	}
+	const lines = trimmed.split('\n');
+	const firstErrorIndex = lines.findIndex(line => matchesErrorPattern(line, customPatterns));
+
+	let selected: string[];
+	if (firstErrorIndex === -1) {
+		selected = lines.slice(-FALLBACK_TAIL_LINES);
+	} else {
+		const start = Math.max(0, firstErrorIndex - ERROR_CONTEXT_BEFORE);
+		selected = lines.slice(start);
+		if (selected.length > ERROR_SECTION_MAX_LINES) {
+			// Keep the head of the error block if it fits, or the most recent error block near the tail.
+			const lastErrorOffset = findLastErrorIndex(selected, customPatterns);
+			if (lastErrorOffset >= ERROR_SECTION_MAX_LINES) {
+				selected = selected.slice(Math.max(0, lastErrorOffset - ERROR_CONTEXT_BEFORE), lastErrorOffset - ERROR_CONTEXT_BEFORE + ERROR_SECTION_MAX_LINES);
+			} else {
+				selected = selected.slice(0, ERROR_SECTION_MAX_LINES);
+			}
+		}
+	}
+
+	let text = selected.join('\n').trim();
+	if (text.length > ERROR_SECTION_MAX_CHARS) {
+		text = text.slice(text.length - ERROR_SECTION_MAX_CHARS).trim();
+	}
+	return text;
+}
+
+function findLastErrorIndex(lines: readonly string[], customPatterns: readonly string[]): number {
+	for (let i = lines.length - 1; i >= 0; i -= 1) {
+		if (matchesErrorPattern(lines[i], customPatterns)) {
+			return i;
+		}
+	}
+	return -1;
 }
 
 export function buildTerminalFixPrompt(error: TerminalErrorContext): string {

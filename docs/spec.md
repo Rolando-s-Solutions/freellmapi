@@ -33,6 +33,7 @@ Users frequently run build commands, test suites, and long-running dev servers/w
   - When a terminal is watched (either `mode === "all"` or the terminal was opened via `freellmapi.openWatchedTerminal` while `mode === "dedicated"`), stream `execution.read()` into a bounded ring buffer (max 100 lines / 8,000 characters).
   - Strip ANSI/VT100 escape sequences and OSC shell-integration control codes from captured text.
   - Redact common secret patterns (configured FreeLLMAPI API key, `Bearer <token>`, `sk-...`, `ghp_...`, `AIza...`, and `KEY=/TOKEN=/SECRET=/PASSWORD=` env assignments) before using output in prompts or API calls.
+  - Extract only the relevant error section (`extractErrorSection`: up to 3 context lines before the first matching error line through the error/stack-trace block, capped at 40 lines / 3,000 chars; falling back to the last 20 lines if no error pattern matches) instead of sending the entire console log.
 - **FR-3 (Exit-Code & Live Error-Pattern Detection):**
   - **Exit-code trigger:** When `onDidEndTerminalShellExecution` fires with a numeric `exitCode !== undefined && exitCode !== 0 && exitCode !== 130`, emit an error event with `{ commandLine, cwd, exitCode, output, trigger: 'exit' }`.
   - **Live stream trigger (long-running processes):** While `execution.read()` is streaming, inspect newly completed lines against built-in error patterns (`Error:`, `ERR!`, `Traceback (most recent call last)`, `SyntaxError`, `TypeError`, `ReferenceError`, `FATAL`, `panic:`, `error TS\d+`, `FAILED`, `Exception:`) plus optional user-configured regexes (`freellmapi.terminalWatcher.errorPatterns`).
@@ -77,6 +78,7 @@ Users frequently run build commands, test suites, and long-running dev servers/w
   - `redactSecrets(input: string, extraSecrets?: readonly string[]): string`
   - `createOutputBuffer(maxLines?: number, maxChars?: number): { append(chunk: string): string[]; getText(): string }`
   - `matchesErrorPattern(line: string, customPatterns?: readonly string[]): boolean`
+  - `extractErrorSection(output: string, customPatterns?: readonly string[]): string`
   - `shouldTriggerOnExit(exitCode: number | undefined): boolean`
   - `buildTerminalFixPrompt(error: TerminalErrorContext): string`
   - `parseFixTipsResponse(rawText: string): TerminalFixTips`

@@ -100,4 +100,26 @@ Baseline: tsc ✔ · tests 33 passed / 0 failed
 - Clean rebuild (`rm -rf out && npm run compile`) ✔ · `npx tsc --noEmit` ✔ · `npm test` ✔ (37 passed / 0 failed, 949 ms) · `make vsix` ✔ (`freellmapi-vscode-0.2.0.vsix`)
 - Working tree clean; all tasks T-01..T-15 and R-01..R-04 are [x]
 
+Review iteration 2: CHANGES REQUESTED — 1 task added (R-05)
+
+Status: BUILD PENDING
+
+## Run 4 — 2026-12-15T14:17 (R-05 + T-16)
+Base commit: 02bfe2d (branch `fix/freellmapi-communication`)
+
+### R-05 Fix drain-window live-trigger race & flaky test cooldown — DONE
+- Files: src/terminalWatcher.ts, test/terminalWatcher.test.cjs
+- Fixes: added `ExecutionState.ending` guard in `scheduleLiveTrigger`, set `state.ended = true` in `dispose()`, case-insensitive `content-type` SSE check, stabilized `cooldownMs` (500 ms) in tests
+- Checks: 3 consecutive `npm test` runs ✔ (39 passed / 0 failed each)
+
+### T-16 Extract only the error section from terminal output — DONE
+- Files: src/terminalUtils.ts, src/terminalWatcher.ts, test/terminalUtils.test.cjs, test/terminalWatcher.test.cjs, docs/spec.md, docs/tasks.md
+- Feature: `extractErrorSection` slices only up to 3 lines before the first error through the error/stack-trace block (capped at 40 lines / 3,000 chars; fallback last 20 lines if no pattern matches)
+- Tests: 2 new tests proving noisy build logs are stripped in both unit and `TerminalErrorWatcher` Chat handoff flows
+- Commit: `feat(terminal): fix drain race and extract only the error section [R-05][T-16]`
+
+### Final verification (Run 4)
+- Clean rebuild (`rm -rf out && npm run compile`) ✔ · `npx tsc --noEmit` ✔ · 3x `npm test` ✔ (39 passed / 0 failed) · `make vsix` ✔ (`freellmapi-vscode-0.2.0.vsix`, 57.33 KB)
+- Working tree clean; all tasks T-01..T-16 and R-01..R-05 are [x]
+
 Status: BUILD PASSED
