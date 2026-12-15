@@ -49,3 +49,10 @@ Baseline: tsc ✔ · tests 22 passed / 0 failed (428 ms)
 - Review: Spec ✅ (FR-2, FR-3, FR-5, FR-6, AC-2..AC-4) · Code quality ✅ (pure functions, bounded memory, zero deps)
 - Checks: tsc ✔ test ✔ (29 passed, 362 ms)
 - Commit: `feat(terminal): add pure output sanitization, error detection and tips utils [T-11]`
+
+### T-12 & T-13 Terminal watcher core & remediation actions — DONE
+- Files: src/terminalWatcher.ts, test/terminalWatcher.test.cjs
+- Tests: 4 integration/unit tests covering dedicated/all/off mode filtering, terminal close cleanup, exit-code filtering (0/130 ignored), live stream debounce + duplicate exit suppression, Fix in Chat + clipboard fallback, FreeLLMAPI tips fetch, and modal confirmation gate before running suggestedCommand
+- Review: Spec ✅ (FR-1..FR-6, NFR-1, NFR-2, AC-1, AC-3..AC-6) · Code quality ✅ (clean Disposable lifecycle, timer cleanup, redacted output)
+- Checks: tsc ✔ test ✔ (33 passed, 668 ms)
+- Commit: `feat(terminal): add TerminalErrorWatcher with tips, Chat handoff and confirmed run [T-12][T-13]`

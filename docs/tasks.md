@@ -93,7 +93,7 @@ Base commit: b4e5226
     - `export function parseFixTipsResponse(rawText: string): TerminalFixTips`
   - Done when: unit tests prove ANSI/OSC stripping, secret redaction, bounded 100-line/8 KB ring buffer, built-in + custom regex error matching (safely skipping invalid regexes), exit code filtering (`0`/`130`/`undefined` ignored), structured Chat prompt generation, and JSON/fenced-JSON/markdown tips parsing.
 
-- [ ] T-12 Terminal watcher core: mode filtering, shell execution streaming & debounced error detection
+- [x] T-12 Terminal watcher core: mode filtering, shell execution streaming & debounced error detection
   - Target: src/terminalWatcher.ts
   - Depends on: T-11
   - Covers: FR-1, FR-2, FR-3, NFR-2, AC-1, AC-3, AC-4
@@ -101,7 +101,7 @@ Base commit: b4e5226
   - Consumes: Provider: T-11 (`src/terminalUtils.ts`); VS Code Terminal Shell Integration API (`onDidStartTerminalShellExecution`, `onDidEndTerminalShellExecution`, `onDidCloseTerminal`)
   - Done when: unit tests prove `dedicated`/`all`/`off` mode filtering, cleanup on terminal close, non-zero exit triggers, debounced live stream error coalescing + cooldown, and duplicate suppression when a live-triggered execution exits non-zero.
 
-- [ ] T-13 Remediation actions: notification UX, Fix in Chat handoff, FreeLLMAPI tips & confirmed command execution
+- [x] T-13 Remediation actions: notification UX, Fix in Chat handoff, FreeLLMAPI tips & confirmed command execution
   - Target: src/terminalWatcher.ts
   - Depends on: T-12
   - Covers: FR-4, FR-5, FR-6, NFR-1, AC-5, AC-6
