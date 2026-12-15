@@ -2,7 +2,7 @@
   "name": "freellmapi-vscode",
   "displayName": "FreeLLMAPI for VS Code",
   "description": "Bring FreeLLMAPI's model router (auto, fusion, 70+ open models) into VS Code Chat & Agent mode — zero config, secure API-key storage, streaming, and full tool calling support.",
-  "version": "0.1.7",
+  "version": "0.2.0",
   "publisher": "Rolando-s-Solutions",
   "license": "MIT",
   "engines": {

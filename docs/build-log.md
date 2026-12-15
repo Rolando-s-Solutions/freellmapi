@@ -62,3 +62,15 @@ Baseline: tsc ✔ · tests 22 passed / 0 failed (428 ms)
 - Review: Spec ✅ (FR-1, FR-4, FR-6, AC-1, AC-5, AC-6) · Code quality ✅ (disposed via context.subscriptions, preserves UsageStatus)
 - Checks: tsc ✔ test ✔ (33 passed, 631 ms)
 - Commit: `feat(terminal): register terminal watcher commands and settings [T-14]`
+
+### T-15 Update README, bump version (0.2.0), and rebuild .vsix — DONE
+- Files: package.json, package-lock.json, README.md
+- Review: Spec ✅ (NFR-3) · Code quality ✅ (13 files, 56.05 KB in freellmapi-vscode-0.2.0.vsix)
+- Checks: clean rebuild ✔ · tsc ✔ · test ✔ (33 passed, 653 ms) · make vsix ✔
+- Commit: `chore(release): 0.2.0 with terminal error watcher docs and vsix [T-15]`
+
+### Final verification
+- Clean rebuild (`rm -rf out && npm run compile`) ✔ · `npx tsc --noEmit` ✔ · `npm test` ✔ (33 passed, 0 failed, 653 ms) · `make vsix` ✔ (`freellmapi-vscode-0.2.0.vsix`)
+- All tasks T-01…T-15 are [x]; AC-1…AC-6 (Revision 2) each covered by passing tests
+
+Status: BUILD PASSED

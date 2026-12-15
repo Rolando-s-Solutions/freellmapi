@@ -21,7 +21,8 @@ Bring **FreeLLMAPI's model router (auto, fusion, 70+ open models)** into **VS Co
 | 🔍 **Auto model discovery** | Fetches live model list from `/v1/models?execution_status=ready` |
 | ⚡ **One-command setup** | `FreeLLMAPI: Configure Connection` — done |
 | 🎯 **Per-model capabilities** | Tool calling, vision, context length shown in model picker |
-| 👍 **Response feedback** | Use `@FreeLLMAPI` for chat responses with VS Code's thumbs feedback; ratings are stored locally only |
+| 📊 **Monthly token usage** | See consumed tokens in the status bar and per-key caps/remaining usage on hover |
+| 🖥️ **Terminal error watcher** | Watch dedicated or all VS Code terminals for console errors, get FreeLLMAPI fix tips, or send a fix prompt to Chat |
 
 ---
 
@@ -56,14 +57,22 @@ Bring **FreeLLMAPI's model router (auto, fusion, 70+ open models)** into **VS Co
 ## 🎮 Usage
 
 ### Chat Mode
-Standard conversation — pick any FreeLLMAPI model.
+Select any FreeLLMAPI model from the Chat model picker and chat normally. To use FreeLLMAPI with VS Code tools, switch to Agent mode. There is no `@FreeLLMAPI` participant; the model provider integrates directly with Chat and Agent mode.
 
-To rate a response, select a FreeLLMAPI model in the model picker and address the prompt to **@FreeLLMAPI**. VS Code's thumbs-up/down feedback is recorded locally with the model ID and timestamp; the feedback record excludes prompt and response content, and ratings are not sent to the API. Generation requests still go to your configured FreeLLMAPI endpoint. The existing model-provider flow remains available as before.
+The status bar shows monthly tokens consumed from `GET /v1/usage`. Hover to see per-provider-key usage and any configured token-cap remainder; click the item or run **FreeLLMAPI: Refresh Usage** to refresh. The endpoint reports per-key caps rather than a single account-wide allowance, so a global remaining balance is not inferred.
 
 ### Agent Mode (Tool Calling)
 1. Select a **tool-capable** model (e.g., `auto`, or any model with 🛠 badge)
 2. Toggle **Agent** mode in Chat panel
 3. Ask: *"Read my package.json and add a test script"* — the model uses VS Code tools
+
+### Terminal Error Watcher
+Monitor VS Code terminal output for failing commands and live console errors (requires VS Code Shell Integration):
+1. Run **FreeLLMAPI: Open Watched Terminal** to launch a dedicated watched terminal, or click the **FreeLLMAPI Watch** status-bar item (or run **FreeLLMAPI: Toggle Terminal Watcher**) to cycle between `dedicated`, `all`, and `off`.
+2. When a command exits with a non-zero code (ignoring `Ctrl+C` / `130`) or a running process emits an error pattern, a notification offers:
+   - **Get Fix Tips** — asks FreeLLMAPI (`freellmapi.terminalWatcher.model`, default `auto`) for a concise root cause, tips, and an optional suggested command shown in the **FreeLLMAPI Terminal Assistant** output channel. Suggested commands always require explicit modal confirmation before running.
+   - **Fix in Chat** — opens VS Code Chat pre-filled with a structured, secret-redacted fix prompt (or copies it to your clipboard if Chat is unavailable).
+3. Run **FreeLLMAPI: Fix Last Terminal Error** anytime to re-open actions for the most recent captured error.
 
 ### Model Capabilities at a Glance
 | Model | Tools | Vision | Context |
@@ -79,6 +88,9 @@ To rate a response, select a FreeLLMAPI model in the model picker and address th
 | Setting | Default | Description |
 |---------|---------|-------------|
 | `freellmapi.baseUrl` | `http://127.0.0.1:31415/v1` | OpenAI-compatible base URL (`/v1` required) |
+| `freellmapi.terminalWatcher.mode` | `dedicated` | Terminal watcher mode: `dedicated`, `all`, or `off` |
+| `freellmapi.terminalWatcher.model` | `auto` | FreeLLMAPI model used for inline terminal fix tips |
+| `freellmapi.terminalWatcher.errorPatterns` | `[]` | Additional JS regexes for live error detection in running processes |
 
 Change anytime via **FreeLLMAPI: Configure Connection**.
 
@@ -89,7 +101,7 @@ Change anytime via **FreeLLMAPI: Configure Connection**.
 - **API key**: Stored in VS Code [SecretStorage](https://code.visualstudio.com/api/references/extension-api#SecretStorage) — encrypted at rest, never synced, never in `settings.json`
 - **Base URL**: User setting (not secret)
 - **No telemetry**: Extension collects zero usage data
-- **Response feedback**: Ratings submitted to `@FreeLLMAPI` are stored in VS Code extension state on this machine. The record contains the rating, model ID, timestamp, and an opaque response ID; it excludes prompt/response content, and ratings are not transmitted.
+- **Usage display**: The extension requests `GET /v1/usage` using the configured unified API key and displays its monthly usage response locally. This is not sent to another service.
 - **Local-first**: All requests go to your FreeLLMAPI instance
 
 ---

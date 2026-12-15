@@ -1,138 +1,171 @@
-# Spec: Fix VS Code Chat to FreeLLMAPI Communication & Protocol Compatibility
-Revision: 1
-Type: bugfix
-Base commit: none
+# Spec: Terminal Error Watcher & Fix Assistant
+Revision: 2
+Type: feature
+Base commit: 1091fcd
 Language/stack: TypeScript 5.9 (ES2022 / Node16), VS Code Extension API (^1.104.0), Node.js built-in test runner (`node:test`)
 Commands: build=`npm run compile` · lint=`npx tsc --noEmit` · test=`npm test` · run=`make vsix`
 
 ## 1. Context
-`freellmapi-vscode` registers FreeLLMAPI as a `vscode.LanguageModelChatProvider` so users can select FreeLLMAPI models in VS Code Chat and Copilot Agent mode. Direct `curl` calls to `http://127.0.0.1:31415/v1/chat/completions` succeed, whereas requests sent from VS Code fail across five code paths in `package.json`, `src/extension.ts`, `src/apiUtils.ts`, and `src/provider.ts`:
-1. **Default Base URL mismatch:** `DEFAULT_BASE_URL` and `package.json` default to `http://localhost:3001/v1`, whereas the FreeLLMAPI desktop app listens on IPv4 `http://127.0.0.1:31415/v1` (causing `ECONNREFUSED` until manually overridden, and risking IPv6 `::1` resolution mismatches on `localhost`).
-2. **Unconditional `toolCalling: true` capability:** `parseModelList` marks every model `toolCalling: true`. In `/v1/models?execution_status=ready`, models without `"tools"` in `supported_parameters` (e.g., `deepseek-v4-flash-0731`) receive `tools` from VS Code Chat and fail with `429 routing_exhausted` (`1 model lacks tool-calling`), and `fusion` synthesizes multi-model text responses rather than tool calls.
-3. **Invalid tool-result message role:** `convertMessages` serializes `LanguageModelToolResultPart` as `{ role: 'user', content: 'Tool result for call ...' }` instead of OpenAI `{ role: 'tool', tool_call_id, content }`, breaking multi-turn tool execution on strict OpenAI-compatible upstream providers.
-4. **Unhandled VS Code message roles, parts, and participant names:**
-   - System-role messages (`role === 3` / non-User/Assistant roles) throw `'FreeLLMAPI cannot convert this message role.'` before any HTTP call is made.
-   - `LanguageModelDataPart` with `application/json` (or `+json`) and `LanguageModelPromptTsxPart` in messages/tool results throw `'FreeLLMAPI cannot convert this ... content type.'`.
-   - Unsanitized `message.name` values containing spaces or invalid characters (e.g., `"GitHub Copilot"`) violate OpenAI's `^[a-zA-Z0-9_-]{1,64}$` constraint on strict backends.
-5. **Response & SSE stream fragility:**
-   - Non-SSE `application/json` responses (`object: "chat.completion"`) returned by non-streaming upstreams or `fusion` are fed to `readEventStream`, producing empty output.
-   - SSE keep-alive/metadata/usage chunks where `choices` is omitted throw `'FreeLLMAPI returned an invalid streaming response.'`.
-   - Reasoning-only completions (where `delta.reasoning` / `message.reasoning` is populated and `content` is empty) emit no visible text.
+`freellmapi-vscode` currently registers FreeLLMAPI as a `vscode.LanguageModelChatProvider` (`src/provider.ts`, `src/apiUtils.ts`, `src/extension.ts`) so users can use FreeLLMAPI models in VS Code Chat and Agent mode. Revision 1 fixed VS Code ↔ FreeLLMAPI communication (base commit `1091fcd`).
+
+Users frequently run build commands, test suites, and long-running dev servers/watchers in VS Code terminals and have to manually copy-paste console errors into Chat or search for fixes. Because VS Code `^1.104.0` provides the built-in Terminal Shell Integration API (`window.onDidStartTerminalShellExecution`, `execution.read()`, `window.onDidEndTerminalShellExecution`), the extension can watch terminal output natively with zero runtime dependencies, detect errors, fetch concise fix tips from FreeLLMAPI, or open VS Code Chat pre-filled with a structured fix prompt — while always letting the user decide whether to apply or execute any fix.
 
 ## 2. Goals
-- G-1: Ensure fresh installations and configured instances connect cleanly to the FreeLLMAPI desktop gateway (`http://127.0.0.1:31415/v1`) and normalize loopback URLs safely.
-- G-2: Advertise accurate per-model `toolCalling` capabilities and only send `tools`/`tool_choice` to models that support tool calling.
-- G-3: Achieve full OpenAI Chat Completions protocol compliance for `system`, `user`, `assistant`, and `tool` messages, participant `name` sanitization, and VS Code rich message/tool parts (`application/json`, `LanguageModelPromptTsxPart`, unknown parts).
-- G-4: Reliably parse both `text/event-stream` (SSE) and `application/json` chat completion responses from FreeLLMAPI without dropping responses or crashing on metadata chunks.
+- G-1: Allow users to watch terminal errors either in a dedicated opt-in watched terminal or across all VS Code terminals via a configurable mode setting and status-bar toggle.
+- G-2: Detect both non-zero command exits (ignoring `Ctrl+C` / exit code `130`) and debounced live error patterns during long-running processes (e.g., dev servers, file watchers).
+- G-3: Offer non-intrusive, user-controlled remediation actions on every detected error: **Get Fix Tips** (direct FreeLLMAPI analysis with optional confirmed shell command execution) and **Fix in Chat** (pre-filled structured prompt in VS Code Chat).
+- G-4: Strip ANSI escape sequences, cap output context, and redact secrets/tokens before sending any terminal output to FreeLLMAPI or Chat.
 
 ## 3. Non-goals / Out of scope
-- Adding custom webviews, sidebar panels, custom chat participants (`@freellm`), or new VS Code settings beyond `freellmapi.baseUrl`.
-- Automatic port-scanning or background probing of local ports.
-- Modifying the upstream FreeLLMAPI server or desktop application.
+- Automatically executing shell commands or modifying workspace files without explicit user confirmation.
+- Building a custom Webview terminal emulator or replacing VS Code's built-in terminal renderer.
 - Adding runtime npm dependencies (`dependencies` in `package.json` remains empty).
+- Supporting terminals where VS Code Shell Integration is unavailable via invasive shell rc-file injection (degrade gracefully with a clear notice when shell integration is not active).
 
 ## 4. Functional requirements
-- **FR-1 (Default Base URL):** Set the default `freellmapi.baseUrl` in `package.json`, `src/extension.ts`, `src/provider.ts`, and `README.md` documentation examples to `http://127.0.0.1:31415/v1`.
-- **FR-2 (Accurate Tool-Calling Capability):** In `parseModelList` (`src/apiUtils.ts`):
-  - If `model.id === 'fusion'`, set `capabilities.toolCalling = false`.
-  - Else if `Array.isArray(model.supported_parameters)`, set `capabilities.toolCalling = model.supported_parameters.includes('tools')`.
-  - Else (router slots such as `auto`, `claude-opus-4-5`, `claude-sonnet-4-5`, `claude-haiku-4-5` that omit `supported_parameters`), set `capabilities.toolCalling = true`.
-- **FR-3 (Guard Outgoing Tools Payload):** In `provideLanguageModelChatResponse` (`src/provider.ts`), only include `body.tools` (and `body.tool_choice = 'required'` when `toolMode === Required` and `supported_parameters` does not exclude `tool_choice`) when `model.capabilities.toolCalling` is truthy and `options.tools` is non-empty.
-- **FR-4 (OpenAI `tool` Role Conversion):** In `convertMessages` (`src/provider.ts`), convert each `LanguageModelToolResultPart` into `{ role: 'tool', tool_call_id: part.callId, content: convertToolResult(part.content) }`. When a VS Code `User` message contains both `LanguageModelToolResultPart`s and user text/image parts, emit all `role: 'tool'` messages first (preserving adjacency to the preceding `assistant` `tool_calls`), followed by the `role: 'user'` message. If a conversation ends up with orphan `role: 'tool'` messages without a preceding matching `assistant` `tool_calls` ID, or when targeting a model with `capabilities.toolCalling === false`, fall back or ensure valid message ordering so non-tool models do not reject historical tool turns.
-- **FR-5 (System Role, Rich Parts & Name Sanitization):**
-  - Map VS Code messages with `role` outside `User`/`Assistant` (specifically `System` role = `3`) to `{ role: 'system', content: ... }` instead of throwing.
-  - Decode `LanguageModelDataPart` when `mimeType` starts with `text/`, equals `application/json`, or ends with `+json`.
-  - Extract readable text from `LanguageModelPromptTsxPart` (recursively reading prompt-tsx text/children nodes or JSON-stringifying fallback values) and gracefully ignore or stringify unknown part objects instead of throwing hard errors on unexpected Copilot internal parts.
-  - Sanitize `message.name` to match `^[a-zA-Z0-9_-]{1,64}$` (replacing invalid characters with `_` and trimming/omitting if empty).
-- **FR-6 (Resilient SSE & JSON Completion Parsing):**
-  - If `/v1/chat/completions` responds with `Content-Type` containing `application/json` (or non-SSE single JSON payload), parse the JSON completion object (`choices[].message.content`, `choices[].message.reasoning`, and `choices[].message.tool_calls`) and report parts via `progress`.
-  - In `readEventStream`, ignore SSE comments (`:` lines) and chunks where `choices` is missing/empty (such as ping or final `usage` chunks) rather than throwing `'FreeLLMAPI returned an invalid streaming response.'`, while still surfacing `{ error: { message } }` payloads as errors.
-  - If a response finishes with zero `content` text parts and zero `tool_calls`, but accumulated `reasoning` text is non-empty, emit the accumulated reasoning text so reasoning-only responses do not appear blank in VS Code Chat.
+- **FR-1 (Watcher Mode & Dedicated Terminal):**
+  - Add configuration setting `freellmapi.terminalWatcher.mode` (`"off" | "dedicated" | "all"`, default `"dedicated"`).
+  - Add command `freellmapi.openWatchedTerminal` (**FreeLLMAPI: Open Watched Terminal**) that creates and shows a VS Code terminal tracked as a dedicated watched terminal.
+  - Add command `freellmapi.toggleTerminalWatcher` (**FreeLLMAPI: Toggle Terminal Watcher**) and a status bar item showing current watcher state (`Off` / `Dedicated` / `All` + pause/cycle on click).
+  - Track terminal lifecycle (`window.onDidCloseTerminal`) to clean up closed watched terminals without leaking memory.
+- **FR-2 (Output Capture, ANSI Stripping & Secret Redaction):**
+  - Subscribe to `window.onDidStartTerminalShellExecution` and `window.onDidEndTerminalShellExecution`.
+  - When a terminal is watched (either `mode === "all"` or the terminal was opened via `freellmapi.openWatchedTerminal` while `mode === "dedicated"`), stream `execution.read()` into a bounded ring buffer (max 100 lines / 8,000 characters).
+  - Strip ANSI/VT100 escape sequences and OSC shell-integration control codes from captured text.
+  - Redact common secret patterns (configured FreeLLMAPI API key, `Bearer <token>`, `sk-...`, `ghp_...`, `AIza...`, and `KEY=/TOKEN=/SECRET=/PASSWORD=` env assignments) before using output in prompts or API calls.
+- **FR-3 (Exit-Code & Live Error-Pattern Detection):**
+  - **Exit-code trigger:** When `onDidEndTerminalShellExecution` fires with a numeric `exitCode !== undefined && exitCode !== 0 && exitCode !== 130`, emit an error event with `{ commandLine, cwd, exitCode, output, trigger: 'exit' }`.
+  - **Live stream trigger (long-running processes):** While `execution.read()` is streaming, inspect newly completed lines against built-in error patterns (`Error:`, `ERR!`, `Traceback (most recent call last)`, `SyntaxError`, `TypeError`, `ReferenceError`, `FATAL`, `panic:`, `error TS\d+`, `FAILED`, `Exception:`) plus optional user-configured regexes (`freellmapi.terminalWatcher.errorPatterns`).
+  - Debounce/coalesce live stream errors per terminal (wait ~1,500 ms after the first matching line so stack traces finish printing, and enforce a cooldown of 10,000 ms before raising another live notification for the same execution). If a command ends with a non-zero exit code right after a live trigger for the same execution, avoid duplicate notifications.
+- **FR-4 (User Notification & Action Choices):**
+  - When an error event fires, show a VS Code warning notification (`window.showWarningMessage`) summarizing the command/error with actions:
+    - **`Get Fix Tips`**
+    - **`Fix in Chat`**
+    - **`Dismiss`** (or close)
+  - Also store the latest captured error so a command `freellmapi.fixLastTerminalError` (**FreeLLMAPI: Fix Last Terminal Error**) can re-open tips or send to Chat at any time, even after a notification is dismissed.
+- **FR-5 (Fix in Chat Prompt Handoff):**
+  - Clicking **`Fix in Chat`** builds a structured markdown prompt containing: command line, working directory, exit code (or `"running process"` for live errors), and the sanitized error output block, asking the assistant to explain the root cause and propose minimal fixes.
+  - Opens VS Code Chat pre-filled with that prompt via `vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt })` (falling back to copying the prompt to clipboard with an info message if the chat command is unavailable).
+- **FR-6 (Inline Fix Tips via FreeLLMAPI & Confirmed Command Execution):**
+  - Add setting `freellmapi.terminalWatcher.model` (string, default `"auto"`) for which FreeLLMAPI model analyzes terminal errors.
+  - Clicking **`Get Fix Tips`** calls `POST {baseUrl}/chat/completions` (non-streaming JSON or reusing `parseJsonCompletion` / `parseEventStream`) with a concise system prompt requesting JSON or structured sections:
+    1. Root cause explanation (1–3 sentences)
+    2. Actionable fix tips (bullet points)
+    3. Optional single suggested shell command (`suggestedCommand`) if a terminal command can resolve the issue.
+  - Display the diagnosis and tips in a dedicated **FreeLLMAPI Terminal Assistant** `OutputChannel` (shown automatically) and a quick-pick/notification offering:
+    - **`Run Suggested Command`** (only when `suggestedCommand` is present): ALWAYS shows a modal confirmation dialog (`window.showWarningMessage(..., { modal: true }, 'Run Command')`) displaying the exact command before running it in the originating terminal (`shellIntegration.executeCommand` or `terminal.sendText`).
+    - **`Open Fix Prompt in Chat`**: hands off the error + tips to VS Code Chat (FR-5) so the user can apply code edits.
+  - If FreeLLMAPI is not configured (missing API key), prompt to run `freellmapi.configure` instead of throwing an unhandled error.
 
 ## 5. Non-functional requirements
-- **NFR-1 (Security):** Never log or expose the secret API key in error messages (`errorMessageFromResponse` must continue redacting `apiKey`).
-- **NFR-2 (Zero Runtime Dependencies):** Compile cleanly with `tsc -p .` using only Node/Web standard APIs (`fetch`, `TextDecoder`, `Buffer`, `URL`) and `@types/vscode`.
-- **NFR-3 (Test Verification):** All existing and new unit tests pass via `npm test` in under 5 seconds, and `make vsix` builds the updated `.vsix` package cleanly.
+- **NFR-1 (Security & Privacy):** Never send raw unredacted secrets (including the stored `freellmapi.apiKey`) to FreeLLMAPI or VS Code Chat; never execute a suggested command without explicit modal user confirmation.
+- **NFR-2 (Performance & Bounded Memory):** Output buffering per terminal execution must stay bounded (≤ 100 lines / ≤ 8 KB) and dispose timers/buffers on terminal close and extension deactivation.
+- **NFR-3 (Zero Runtime Dependencies & Verification):** Zero runtime dependencies in `package.json`; `npx tsc --noEmit`, `npm test` (completing in < 5s), and `make vsix` must all pass cleanly.
 
 ## 6. Contracts
 ### API / interfaces
-- **`GET {baseUrl}/models?execution_status=ready`**
-  - Request headers: `Authorization: Bearer <apiKey>`
-  - Response `200 OK` (`application/json`): `{ object: "list", data: Array<{ id: string, name?: string, owned_by?: string, context_window?: number | null, context_length?: number | null, supported_parameters?: string[] }> }`
-- **`POST {baseUrl}/chat/completions`**
-  - Request headers: `Authorization: Bearer <apiKey>`, `Content-Type: application/json`, `Accept: text/event-stream`
-  - Request JSON:
-    ```json
-    {
-      "model": "auto",
-      "messages": [
-        { "role": "system", "content": "..." },
-        { "role": "user", "name": "GitHub_Copilot", "content": "Hello" },
-        { "role": "assistant", "content": null, "tool_calls": [{ "id": "call_1", "type": "function", "function": { "name": "toolName", "arguments": "{}" } }] },
-        { "role": "tool", "tool_call_id": "call_1", "content": "result string" }
-      ],
-      "stream": true,
-      "tools": [{ "type": "function", "function": { "name": "...", "description": "...", "parameters": { "type": "object", "properties": {} } } }],
-      "tool_choice": "required"
-    }
-    ```
-  - Response `200 OK`:
-    - Streaming (`text/event-stream`): `data: {"choices":[{"delta":{"content":"...","reasoning":"...","tool_calls":[...]}}]}` ... `data: {"choices":[],"usage":{...}}` ... `data: [DONE]`
-    - Non-streaming fallback (`application/json`): `{"choices":[{"message":{"role":"assistant","content":"...","tool_calls":[...]}}]}`
+- **New VS Code Commands (`package.json`):**
+  - `freellmapi.openWatchedTerminal` — "FreeLLMAPI: Open Watched Terminal"
+  - `freellmapi.toggleTerminalWatcher` — "FreeLLMAPI: Toggle Terminal Watcher"
+  - `freellmapi.fixLastTerminalError` — "FreeLLMAPI: Fix Last Terminal Error"
+- **New VS Code Configuration (`package.json`):**
+  - `freellmapi.terminalWatcher.mode`: `"off" | "dedicated" | "all"` (default: `"dedicated"`)
+  - `freellmapi.terminalWatcher.model`: `string` (default: `"auto"`)
+  - `freellmapi.terminalWatcher.errorPatterns`: `string[]` (default: `[]`, additional JS regex strings)
+- **Pure logic module (`src/terminalUtils.ts`):**
+  - `stripAnsi(input: string): string`
+  - `redactSecrets(input: string, extraSecrets?: readonly string[]): string`
+  - `createOutputBuffer(maxLines?: number, maxChars?: number): { append(chunk: string): string[]; getText(): string }`
+  - `matchesErrorPattern(line: string, customPatterns?: readonly string[]): boolean`
+  - `shouldTriggerOnExit(exitCode: number | undefined): boolean`
+  - `buildTerminalFixPrompt(error: TerminalErrorContext): string`
+  - `parseFixTipsResponse(rawText: string): TerminalFixTips`
+- **Watcher controller (`src/terminalWatcher.ts`):**
+  - `class TerminalErrorWatcher implements vscode.Disposable`
+  - `openWatchedTerminal(): vscode.Terminal`
+  - `toggleMode(): Promise<void>`
+  - `fixLastError(): Promise<void>`
+- **External FreeLLMAPI endpoint consumed (`POST {baseUrl}/chat/completions`):**
+  - Request JSON: `{ model, messages: [{ role: 'system', content }, { role: 'user', content }], stream: false }`
+  - Response: OpenAI `chat.completion` JSON (or SSE fallback) parsed via existing error redaction (`errorMessageFromResponse`).
 
 ### Data model
-- `OpenAIMessage` (`src/provider.ts`):
-  - `{ role: 'system'; content: string; name?: string }`
-  - `{ role: 'user'; content: string | Array<{ type: 'text'; text: string } | { type: 'image_url'; image_url: { url: string } }>; name?: string }`
-  - `{ role: 'assistant'; content: string | null; name?: string; tool_calls?: OpenAIToolCall[] }`
-  - `{ role: 'tool'; tool_call_id: string; content: string }`
+- `TerminalErrorContext`:
+  ```ts
+  export interface TerminalErrorContext {
+    commandLine: string;
+    cwd?: string;
+    exitCode?: number;
+    output: string;
+    trigger: 'exit' | 'stream';
+    timestamp: number;
+  }
+  ```
+- `TerminalFixTips`:
+  ```ts
+  export interface TerminalFixTips {
+    summary: string;
+    tips: string[];
+    suggestedCommand?: string;
+    rawMarkdown: string;
+  }
+  ```
 
 ### Errors
-- Non-2xx HTTP status: throws `Error("FreeLLMAPI request failed (<status>): <redacted detail>")`.
-- Mid-stream SSE error object (`{"error":{"message":"..."}}`): throws `Error("FreeLLMAPI streaming error: <message>")`.
-- Cancellation (`token.isCancellationRequested`): throws `vscode.CancellationError`.
+- Missing API key when clicking **Get Fix Tips**: offers **"Configure"** button to invoke `freellmapi.configure`.
+- Invalid user regex in `freellmapi.terminalWatcher.errorPatterns`: ignored safely without crashing the stream reader.
+- FreeLLMAPI HTTP/network failure: surfaces redacted error message in notification and OutputChannel, still allowing **Fix in Chat**.
+- `workbench.action.chat.open` failure/unavailability: copies prompt to clipboard and notifies user.
 
 ## 7. Implementation & Testing Decisions
 ### Implementation decisions
-- **Challenge 1 — Default URL (`127.0.0.1:31415` vs auto-probing `:31415` and `:3001`):**
-  - *Alternative considered:* Probe both `127.0.0.1:31415` and `localhost:3001` automatically on failure.
-  - *Decision:* Set default directly to `http://127.0.0.1:31415/v1` (per user confirmation) without silent port-probing, avoiding unexpected cross-process traffic and latency while keeping `freellmapi.configure` explicit for server users on `:3001`.
-- **Challenge 2 — Tool-result representation (`role: 'tool'` vs `role: 'user'`):**
-  - *Alternative considered:* Always send `role: 'user'` text for broad role-limited compatibility.
-  - *Decision:* Emit standard OpenAI `role: 'tool'` with `tool_call_id` when paired with a preceding `assistant` `tool_calls` (and `model.capabilities.toolCalling` is true), while degrading historical tool calls/results to plain text only if the user switches mid-conversation to a model with `toolCalling: false` (preventing 400 errors on non-tool models!).
-- **Challenge 3 — Response parser (`SSE-only` vs dual `SSE + JSON`):**
-  - *Alternative considered:* Force `stream: false` for all models.
-  - *Decision:* Keep `stream: true` for responsive token streaming in VS Code Chat, and inspect `Content-Type` (plus leading `{` fallback if needed) to support both `text/event-stream` and `application/json` responses seamlessly.
+- **Challenge 1 — Shell Integration API vs Custom `Pseudoterminal`:**
+  - *Alternative considered:* Implement a custom `vscode.Pseudoterminal` spawning `node-pty` or `child_process`.
+  - *Decision:* Use VS Code's native Terminal Shell Integration API (`onDidStartTerminalShellExecution` / `execution.read()` / `onDidEndTerminalShellExecution`). A `Pseudoterminal` cannot spawn an interactive PTY without native binary dependencies (`node-pty`), violating NFR-3, whereas Shell Integration works out of the box across zsh/bash/fish/pwsh in VS Code `^1.104.0` and supports both dedicated and all-terminal watching.
+- **Challenge 2 — Structured tips parsing (Strict JSON mode vs resilient JSON-with-markdown fallback):**
+  - *Alternative considered:* Require `response_format: { type: "json_object" }` on FreeLLMAPI.
+  - *Decision:* Instruct the model to reply with a JSON block (`{ summary, tips, suggestedCommand }`), but do NOT send `response_format` (some free upstream models reject it). Parse JSON defensively (stripping markdown code fences if present) and fall back to rendering the raw markdown text as tips if the model replies in plain prose.
+- **Challenge 3 — Separating pure logic (`src/terminalUtils.ts`) from VS Code wiring (`src/terminalWatcher.ts`):**
+  - *Decision:* Keep all ANSI stripping, ring-buffering, redaction, regex matching, prompt generation, and tip parsing in pure TypeScript (`src/terminalUtils.ts`) so `node:test` can test every edge case fast without mocking the entire VS Code terminal host, and test `TerminalErrorWatcher` debounce/lifecycle behavior with a minimal `vscode` stub in `test/terminalWatcher.test.cjs`.
 
 ### Testing decisions
-- Unit tests in `test/apiUtils.test.cjs`:
-  - Verify `parseModelList` sets `toolCalling: true` for `auto` and models with `"tools"` in `supported_parameters`, and `toolCalling: false` for `fusion` and models whose `supported_parameters` omits `"tools"`.
-- Unit tests in `test/provider.test.cjs`:
-  - Verify `convertMessages` maps `System` role (`3`), sanitizes `message.name`, decodes `application/json` `LanguageModelDataPart` and `LanguageModelPromptTsxPart`, emits `role: 'tool'` with `tool_call_id` before trailing user text, and degrades tool history cleanly when `toolCalling` is disabled.
-  - Verify `provideLanguageModelChatResponse` / stream & JSON parsers handle SSE chunks without `choices`, SSE `[DONE]`, reasoning-only fallback, non-SSE `application/json` completions, and omit `tools` when `model.capabilities.toolCalling` is `false`.
+- Unit tests in `test/terminalUtils.test.cjs`:
+  - `stripAnsi` removes CSI colors, OSC 633 shell-integration markers, and carriage returns.
+  - `redactSecrets` redacts API keys, `Bearer` tokens, `sk-`/`ghp_` tokens, and `SECRET=...` env assignments.
+  - `createOutputBuffer` enforces line & character caps, keeping the most recent tail.
+  - `matchesErrorPattern` matches standard error lines, ignores normal info/warning lines, honors custom patterns, and safely skips invalid custom regexes.
+  - `shouldTriggerOnExit` returns `true` for exit codes `1`, `2`, `127`, and `false` for `0`, `130`, `undefined`.
+  - `buildTerminalFixPrompt` includes command, cwd, exit status, and sanitized output.
+  - `parseFixTipsResponse` parses clean JSON, fenced JSON, and gracefully falls back on plain markdown.
+- Unit tests in `test/terminalWatcher.test.cjs`:
+  - Verifies `dedicated` vs `all` vs `off` filtering.
+  - Verifies non-zero exit triggers notification while exit `0` and `130` do not.
+  - Verifies live stream debounce coalesces multi-line stack traces into one trigger and suppresses duplicate exit trigger for the same execution.
+  - Verifies **Run Suggested Command** requires modal confirmation and only runs when confirmed.
+  - Verifies **Fix in Chat** invokes `workbench.action.chat.open` with the built prompt.
 
 ### Modules / Services affected
-- Internal: `package.json`, `README.md`, `src/extension.ts`, `src/apiUtils.ts`, `src/provider.ts`, `test/apiUtils.test.cjs`, `test/provider.test.cjs`
-- External dependencies: Local FreeLLMAPI HTTP OpenAI-compatible gateway (`/v1/models`, `/v1/chat/completions`)
+- Internal: `package.json`, `README.md`, `src/extension.ts`, `src/terminalUtils.ts` (new), `src/terminalWatcher.ts` (new), `test/terminalUtils.test.cjs` (new), `test/terminalWatcher.test.cjs` (new)
+- External dependencies: Local FreeLLMAPI HTTP OpenAI-compatible gateway (`POST /v1/chat/completions`)
 
 ## 8. Acceptance criteria
-- **AC-1 (FR-1):** Given a fresh configuration without custom `freellmapi.baseUrl`, When the extension resolves the base URL or shows configuration defaults, Then `http://127.0.0.1:31415/v1` is used.
-- **AC-2 (FR-2, FR-3):** Given `/v1/models?execution_status=ready` returns `auto` (no `supported_parameters`), `fusion`, `glm-5.3-flash` (`supported_parameters` includes `"tools"`), and `deepseek-v4-flash-0731` (`supported_parameters` omits `"tools"`), When `parseModelList` runs and `provideLanguageModelChatResponse` builds a request with `options.tools`, Then `auto` and `glm-5.3-flash` have `toolCalling: true` and include `tools`, whereas `fusion` and `deepseek-v4-flash-0731` have `toolCalling: false` and omit `tools`.
-- **AC-3 (FR-4):** Given an `Assistant` message with a `LanguageModelToolCallPart` (`call-1`) followed by a `User` message with a `LanguageModelToolResultPart` (`call-1`) and a `LanguageModelTextPart`, When `convertMessages` runs for a tool-capable model, Then it emits the `assistant` message with `tool_calls`, followed immediately by `{ role: 'tool', tool_call_id: 'call-1', content: '...' }`, followed by `{ role: 'user', content: '...' }`.
-- **AC-4 (FR-4):** Given chat history containing prior tool calls/results and a selected model with `capabilities.toolCalling === false`, When `convertMessages` runs, Then tool calls and tool results are serialized as plain `assistant`/`user` text without `tool_calls` or `role: 'tool'` fields.
-- **AC-5 (FR-5):** Given messages containing `System` role (`3`), `message.name = "GitHub Copilot"`, `LanguageModelDataPart.json({ a: 1 })`, and `LanguageModelPromptTsxPart`, When `convertMessages` runs, Then no error is thrown, `role: 'system'` is produced, `name` is sanitized to `"GitHub_Copilot"`, and JSON/prompt-tsx content is preserved as text.
-- **AC-6 (FR-6):** Given `/v1/chat/completions` returns either (a) an SSE stream containing reasoning chunks, metadata chunks without `choices`, and `data: [DONE]` or (b) an `application/json` completion object, When `provideLanguageModelChatResponse` processes the response, Then all text/tool-call parts are reported to `progress` without error.
+- **AC-1 (FR-1):** Given `freellmapi.terminalWatcher.mode` is `"dedicated"` (default), When the user runs a failing command in a regular terminal vs a terminal opened with `freellmapi.openWatchedTerminal`, Then only the watched terminal triggers error handling; when switched to `"all"`, both trigger; when `"off"`, neither triggers.
+- **AC-2 (FR-2):** Given terminal output containing ANSI color codes, OSC 633 markers, >100 lines, and a `Bearer secret-token` + `API_KEY=supersecret`, When buffered and sanitized, Then ANSI/OSC sequences are removed, output is capped to the tail, and secrets are replaced with `[redacted]`.
+- **AC-3 (FR-3):** Given a watched command exiting with code `1`, `0`, or `130`, When `onDidEndTerminalShellExecution` fires, Then only exit code `1` triggers an error event.
+- **AC-4 (FR-3):** Given a long-running watched command that emits a multi-line `TypeError: ...` stack trace without exiting, When output streams in, Then a single debounced `'stream'` error event fires with the full stack trace snippet and does not spam on subsequent lines within the cooldown window.
+- **AC-5 (FR-4, FR-5):** Given a detected terminal error, When the user clicks **Fix in Chat** (or runs `freellmapi.fixLastTerminalError`), Then VS Code Chat opens pre-filled with a structured markdown prompt containing the command, cwd, exit/running state, and sanitized output.
+- **AC-6 (FR-4, FR-6):** Given a detected terminal error, When the user clicks **Get Fix Tips**, Then FreeLLMAPI is queried with the configured model (`auto` by default), tips are displayed in the `FreeLLMAPI Terminal Assistant` OutputChannel, and if a `suggestedCommand` is returned, it is ONLY sent to the terminal after the user explicitly confirms a modal dialog showing the exact command.
 
 ## 9. Assumptions
-- A-1: Users who previously saved `http://localhost:3001/v1` explicitly in their VS Code global settings can update it via **FreeLLMAPI: Configure Connection** (`freellmapi.configure`).
-- A-2: Router slot models in FreeLLMAPI (`auto`, `claude-opus-4-5`, `claude-sonnet-4-5`, `claude-haiku-4-5`) omit `supported_parameters` and automatically filter to tool-capable upstream models when `tools` is present in the request body.
+- A-1: VS Code Shell Integration is enabled (default in VS Code `^1.104.0` for zsh, bash, fish, and PowerShell).
+- A-2: `workbench.action.chat.open` accepts `{ query: string }` in VS Code `^1.104.0` (standard Chat API; clipboard fallback handles environments without Chat UI).
 
 ## 10. Open questions
 - None (`blocking: no`).
 
 ## 11. Risks and trade-offs
-- Sanitizing `message.name` replaces spaces/punctuation with `_`; if two participants differed only by punctuation, their sanitized names could match, which has negligible impact on LLM context.
-- Degrading historical `tool_calls` to text when switching mid-thread to a non-tool model alters prompt formatting slightly for that turn in exchange for preventing hard HTTP 400 errors.
+- **Shell integration disabled:** If a user explicitly disabled `terminal.integrated.shellIntegration.enabled` or uses an unsupported shell, `onDidStartTerminalShellExecution` will not fire. The watcher will note this in the OutputChannel/tooltip rather than injecting shell hooks.
+- **Live pattern false positives:** Broad patterns like `Error:` can occasionally match benign log lines (e.g., `"0 errors"`). Default patterns will avoid matching `0 errors` and use word/colon boundaries, and users can pause watching with one click on the status bar.
 
 ## 12. Links
 - Design doc: none (Standard inline decisions)
@@ -140,5 +173,5 @@ Commands: build=`npm run compile` · lint=`npx tsc --noEmit` · test=`npm test` 
 - Source map: none
 
 Approved-by: rolando
-Approved-at: 2026-11-27
+Approved-at: 2026-12-15
 Status: READY

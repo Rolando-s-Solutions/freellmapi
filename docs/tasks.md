@@ -119,7 +119,7 @@ Base commit: b4e5226
     - Settings: `freellmapi.terminalWatcher.mode` (`off | dedicated | all`, default `dedicated`), `freellmapi.terminalWatcher.model` (default `auto`), `freellmapi.terminalWatcher.errorPatterns` (`string[]`, default `[]`)
   - Done when: commands, settings schema, and status-bar toggle are registered and disposed in `activate()`; `npx tsc --noEmit` and `npm test` pass.
 
-- [ ] T-15 Update README, bump version (`0.2.0`), and rebuild `.vsix`
+- [x] T-15 Update README, bump version (`0.2.0`), and rebuild `.vsix`
   - Target: packaging & docs
   - Depends on: T-14
   - Covers: NFR-3
