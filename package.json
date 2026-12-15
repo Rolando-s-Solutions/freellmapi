@@ -2,7 +2,7 @@
   "name": "freellmapi-vscode",
   "displayName": "FreeLLMAPI for VS Code",
   "description": "Bring FreeLLMAPI's model router (auto, fusion, 70+ open models) into VS Code Chat & Agent mode — zero config, secure API-key storage, streaming, and full tool calling support.",
-  "version": "0.1.6",
+  "version": "0.1.7",
   "publisher": "Rolando-s-Solutions",
   "license": "MIT",
   "engines": {
@@ -29,14 +29,22 @@
       {
         "command": "freellmapi.configure",
         "title": "FreeLLMAPI: Configure Connection"
-      }
-    ],
-    "chatParticipants": [
+      },
       {
-        "id": "freellmapi.chat",
-        "name": "FreeLLMAPI",
-        "fullName": "FreeLLMAPI Chat",
-        "description": "Chat with a selected FreeLLMAPI model and rate its responses."
+        "command": "freellmapi.refreshUsage",
+        "title": "FreeLLMAPI: Refresh Usage"
+      },
+      {
+        "command": "freellmapi.openWatchedTerminal",
+        "title": "FreeLLMAPI: Open Watched Terminal"
+      },
+      {
+        "command": "freellmapi.toggleTerminalWatcher",
+        "title": "FreeLLMAPI: Toggle Terminal Watcher"
+      },
+      {
+        "command": "freellmapi.fixLastTerminalError",
+        "title": "FreeLLMAPI: Fix Last Terminal Error"
       }
     ],
     "configuration": {
@@ -46,6 +54,29 @@
           "type": "string",
           "default": "http://127.0.0.1:31415/v1",
           "description": "FreeLLMAPI OpenAI-compatible API base URL. Use /v1 for local server installs or the desktop app URL."
+        },
+        "freellmapi.terminalWatcher.mode": {
+          "type": "string",
+          "enum": [
+            "off",
+            "dedicated",
+            "all"
+          ],
+          "default": "dedicated",
+          "description": "Which VS Code terminals to watch for console errors: 'dedicated' (opened via FreeLLMAPI: Open Watched Terminal), 'all', or 'off'."
+        },
+        "freellmapi.terminalWatcher.model": {
+          "type": "string",
+          "default": "auto",
+          "description": "FreeLLMAPI model ID used when generating inline terminal fix tips."
+        },
+        "freellmapi.terminalWatcher.errorPatterns": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "default": [],
+          "description": "Optional additional JavaScript regular expressions to detect live errors in long-running terminal processes."
         }
       }
     }

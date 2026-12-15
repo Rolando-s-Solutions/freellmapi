@@ -56,3 +56,9 @@ Baseline: tsc ✔ · tests 22 passed / 0 failed (428 ms)
 - Review: Spec ✅ (FR-1..FR-6, NFR-1, NFR-2, AC-1, AC-3..AC-6) · Code quality ✅ (clean Disposable lifecycle, timer cleanup, redacted output)
 - Checks: tsc ✔ test ✔ (33 passed, 668 ms)
 - Commit: `feat(terminal): add TerminalErrorWatcher with tips, Chat handoff and confirmed run [T-12][T-13]`
+
+### T-14 Wire commands, settings & status-bar toggle — DONE
+- Files: package.json, src/extension.ts
+- Review: Spec ✅ (FR-1, FR-4, FR-6, AC-1, AC-5, AC-6) · Code quality ✅ (disposed via context.subscriptions, preserves UsageStatus)
+- Checks: tsc ✔ test ✔ (33 passed, 631 ms)
+- Commit: `feat(terminal): register terminal watcher commands and settings [T-14]`

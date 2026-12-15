@@ -109,7 +109,7 @@ Base commit: b4e5226
   - Consumes: `POST {baseUrl}/chat/completions` (spec §6); `workbench.action.chat.open`
   - Done when: unit tests prove warning notification actions (`Get Fix Tips` / `Fix in Chat`), `fixLastError` replay, Chat open with clipboard fallback, FreeLLMAPI request with configured model (`auto` default) & OutputChannel display, missing-key configure prompt, and modal confirmation gate before executing `suggestedCommand`.
 
-- [ ] T-14 Wire commands, settings & status-bar toggle in extension manifest and entrypoint
+- [x] T-14 Wire commands, settings & status-bar toggle in extension manifest and entrypoint
   - Target: package.json, src/extension.ts
   - Depends on: T-13
   - Covers: FR-1, FR-4, FR-6, AC-1, AC-5, AC-6
