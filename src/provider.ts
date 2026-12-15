@@ -37,7 +37,9 @@ export class FreeLLMAPIProvider implements vscode.LanguageModelChatProvider<Free
 	private cachedModels: FreeLLMModel[] | undefined;
 	private cacheExpiresAt = 0;
 	private readonly modelInfoChanged = new vscode.EventEmitter<void>();
+	private readonly responseCompleted = new vscode.EventEmitter<void>();
 	readonly onDidChangeLanguageModelChatInformation = this.modelInfoChanged.event;
+	readonly onDidCompleteChatResponse = this.responseCompleted.event;
 
 	constructor(private readonly context: vscode.ExtensionContext) {
 		context.subscriptions.push(
@@ -128,12 +130,14 @@ export class FreeLLMAPIProvider implements vscode.LanguageModelChatProvider<Free
 			// Some routes (e.g. non-streaming upstreams) answer with a single JSON completion even when streaming was requested.
 			if ((response.headers.get('content-type') ?? '').includes('application/json')) {
 				parseJsonCompletion(await response.json(), report);
+				this.responseCompleted.fire();
 				return;
 			}
 			if (!response.body) {
 				throw new Error('FreeLLMAPI returned an empty streaming response.');
 			}
 			await parseEventStream(response.body, report, token);
+			this.responseCompleted.fire();
 		} catch (error) {
 			if (token.isCancellationRequested) {
 				throw new vscode.CancellationError();
@@ -161,6 +165,7 @@ export class FreeLLMAPIProvider implements vscode.LanguageModelChatProvider<Free
 
 	dispose(): void {
 		this.modelInfoChanged.dispose();
+		this.responseCompleted.dispose();
 	}
 
 	private getBaseUrl(): string {

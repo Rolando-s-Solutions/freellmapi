@@ -147,5 +147,32 @@ Base commit: b4e5226
 
 ## Review adjustments
 <!-- sdd-review appends R-xx tasks here -->
+- [x] R-01 Ensure clean `HEAD` commit integrity (`UsageStatus` / `provider.ts` / `chatParticipant`)
+  - Target: git working tree & build integrity
+  - Depends on: T-15
+  - Covers: F-01, NFR-3
+  - Files: src/usageStatus.ts, test/usageStatus.test.cjs, src/provider.ts, src/chatParticipant.ts (deleted), test/chatParticipant.test.cjs (deleted)
+  - Done when: all files referenced by `HEAD:src/extension.ts` are committed and a clean checkout (`git archive` or clean worktree) passes `npx tsc --noEmit` and `npm test`.
+
+- [ ] R-02 Redact `commandLine` secrets and case-insensitive `Bearer` tokens
+  - Target: src/terminalWatcher.ts, src/terminalUtils.ts
+  - Depends on: R-01
+  - Covers: F-02, F-06, FR-2, NFR-1, AC-2
+  - Files: src/terminalWatcher.ts, src/terminalUtils.ts, test/terminalUtils.test.cjs, test/terminalWatcher.test.cjs
+  - Done when: `state.commandLine` is passed through `redactSecrets` in `emitError`, standalone `bearer <token>` is redacted case-insensitively, and unit tests prove inline command secrets are masked in Chat prompts and FreeLLMAPI requests.
+
+- [ ] R-03 Add negative-path and edge-case tests for `TerminalErrorWatcher`
+  - Target: test/terminalWatcher.test.cjs
+  - Depends on: R-02
+  - Covers: F-03, F-06, FR-3, FR-4, FR-6, AC-4, AC-6
+  - Files: test/terminalWatcher.test.cjs
+  - Done when: unit tests prove missing API key (`Configure` prompt -> `freellmapi.configure`), FreeLLMAPI HTTP error (redacted key in OutputChannel + `Fix in Chat` fallback), post-trigger live cooldown suppression, empty `fixLastError()` info message, and `sendText` fallback when `shellIntegration` is absent.
+
+- [ ] R-04 Drain stream before exit error & support SSE fallback in `fetchFixTips`
+  - Target: src/terminalWatcher.ts
+  - Depends on: R-03
+  - Covers: F-04, F-05, FR-3, FR-6, NFR-3
+  - Files: src/terminalWatcher.ts, test/terminalWatcher.test.cjs
+  - Done when: `onExecutionEnd` briefly awaits `consumeStream` completion before ending so fast-failing commands don't lose output, `fetchFixTips` handles `text/event-stream` responses, all tests pass, and `freellmapi-vscode-0.2.0.vsix` is rebuilt.
 
 Status: TASKS READY

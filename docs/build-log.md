@@ -73,4 +73,17 @@ Baseline: tsc ✔ · tests 22 passed / 0 failed (428 ms)
 - Clean rebuild (`rm -rf out && npm run compile`) ✔ · `npx tsc --noEmit` ✔ · `npm test` ✔ (33 passed, 0 failed, 653 ms) · `make vsix` ✔ (`freellmapi-vscode-0.2.0.vsix`)
 - All tasks T-01…T-15 are [x]; AC-1…AC-6 (Revision 2) each covered by passing tests
 
-Status: BUILD PASSED
+Review iteration 1: CHANGES REQUESTED — 4 tasks added (R-01..R-04)
+
+Status: BUILD PENDING
+
+## Run 3 — 2026-12-15T14:00 (Review adjustments R-01..R-04)
+Base commit: 3497412 (branch `fix/freellmapi-communication`)
+Toolchain: TypeScript 5.9 · typecheck `npx tsc --noEmit` · build `npm run compile` · test `npm test` · package `make vsix`
+Baseline: tsc ✔ · tests 33 passed / 0 failed
+
+### R-01 Clean HEAD commit integrity — DONE
+- Files: src/usageStatus.ts, test/usageStatus.test.cjs, src/provider.ts, deleted src/chatParticipant.ts & test/chatParticipant.test.cjs
+- Review: Spec ✅ (F-01, NFR-3) · Code quality ✅
+- Checks: tsc ✔ test ✔ (33 passed)
+- Commit: `chore(usage): commit pending UsageStatus and provider changes for clean HEAD [R-01]`
