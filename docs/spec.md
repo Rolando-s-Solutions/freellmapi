@@ -46,7 +46,7 @@ Users frequently run build commands, test suites, and long-running dev servers/w
   - Also store the latest captured error so a command `freellmapi.fixLastTerminalError` (**FreeLLMAPI: Fix Last Terminal Error**) can re-open tips or send to Chat at any time, even after a notification is dismissed.
 - **FR-5 (Fix in Chat Prompt Handoff):**
   - Clicking **`Fix in Chat`** builds a structured markdown prompt containing: command line, working directory, exit code (or `"running process"` for live errors), and the sanitized error output block, asking the assistant to explain the root cause and propose minimal fixes.
-  - Opens VS Code Chat pre-filled with that prompt via `vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt })` (falling back to copying the prompt to clipboard with an info message if the chat command is unavailable).
+  - Opens VS Code Chat pre-filled as an editable draft in Agent mode via `vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt, isPartialQuery: true, mode: 'agent' })` so the user can review/modify the prompt before sending (falling back to copying the prompt to clipboard with an info message if the chat command is unavailable).
 - **FR-6 (Inline Fix Tips via FreeLLMAPI & Confirmed Command Execution):**
   - Add setting `freellmapi.terminalWatcher.model` (string, default `"auto"`) for which FreeLLMAPI model analyzes terminal errors.
   - Clicking **`Get Fix Tips`** calls `POST {baseUrl}/chat/completions` (non-streaming JSON or reusing `parseJsonCompletion` / `parseEventStream`) with a concise system prompt requesting JSON or structured sections:

@@ -333,7 +333,11 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 
 	private async openFixInChat(prompt: string): Promise<void> {
 		try {
-			await vscode.commands.executeCommand('workbench.action.chat.open', { query: prompt });
+			await vscode.commands.executeCommand('workbench.action.chat.open', {
+				query: prompt,
+				isPartialQuery: true,
+				mode: 'agent'
+			});
 		} catch {
 			await vscode.env.clipboard.writeText(prompt);
 			void vscode.window.showInformationMessage('Could not open VS Code Chat directly. The fix prompt was copied to your clipboard.');

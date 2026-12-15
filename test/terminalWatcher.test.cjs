@@ -280,6 +280,8 @@ test('Fix in Chat opens workbench.action.chat.open and falls back to clipboard o
 
 	assert.equal(h.executedCommands.length, 1);
 	assert.equal(h.executedCommands[0].command, 'workbench.action.chat.open');
+	assert.equal(h.executedCommands[0].args[0].isPartialQuery, true);
+	assert.equal(h.executedCommands[0].args[0].mode, 'agent');
 	assert.match(h.executedCommands[0].args[0].query, /npm test/);
 	assert.match(h.executedCommands[0].args[0].query, /AssertionError: 1 !== 2/);
 
