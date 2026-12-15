@@ -1,41 +1,48 @@
 # Review: Terminal Error Watcher & Fix Assistant
-Iteration: 2 · Base: b4e5226 · Head: 02bfe2d
-Checks re-run: typecheck ✔ (`npx tsc --noEmit`) · build ✔ (`npm run compile`) · test ❌ (`npm test`, 36 passed / 1 failed — `F-10`) · working tree ✔ (clean)
-
-## Iteration 1 findings resolution
-- F-01 (BLOCKER) — RESOLVED (`ebdee28`, clean `HEAD` compiles & passes `tsc`)
-- F-02 (MAJOR) — RESOLVED (`src/terminalWatcher.ts:292-297`, `test/terminalWatcher.test.cjs:360-393`)
-- F-03 (MAJOR) — RESOLVED (`test/terminalWatcher.test.cjs:395-440`)
-- F-04 (MINOR) — RESOLVED (`src/terminalWatcher.ts:19,37,202,245-285`, `test/terminalWatcher.test.cjs:512-533`)
-- F-05 (MINOR) — RESOLVED (`src/terminalWatcher.ts:397-401,487-559`, `test/terminalWatcher.test.cjs:484-528`)
-- F-06 (MINOR) — RESOLVED (`src/terminalUtils.ts:63`, `test/terminalUtils.test.cjs:21,32`, `test/terminalWatcher.test.cjs:409-411,442-482`)
+Iteration: 3 · Base: b4e5226 · Head: 41c040a
+Checks re-run: typecheck ✔ (`npx tsc --noEmit`) · build ✔ (`npm run compile`) · test ✔ (2 consecutive `npm test` runs, 39 passed / 0 failed, ~1.15s) · package ✔ (`make vsix`, `freellmapi-vscode-0.2.0.vsix`, 57.36 KB) · working tree ✔ (clean)
 
 ## Spec coverage
 | Spec ID | Implemented in | Proven by test | OK |
 |---|---|---|---|
-| FR-1..FR-6, NFR-1..NFR-3, AC-1..AC-6 | `src/terminalUtils.ts`, `src/terminalWatcher.ts`, `src/extension.ts`, `package.json`, `README.md` | `test/terminalUtils.test.cjs`, `test/terminalWatcher.test.cjs` | ❌ (`F-10` breaks `AC-6` test under timing jitter) |
+| FR-1 | `package.json:38-44,58-67`, `src/extension.ts:12,17,20-23`, `src/terminalWatcher.ts:50,68-109,145-184` | `test/terminalWatcher.test.cjs:184-245` | ✅ |
+| FR-2 | `src/terminalUtils.ts:22-119,157-199`, `src/terminalWatcher.ts:186-222,292-302` | `test/terminalUtils.test.cjs:13-52,124-147`, `test/terminalWatcher.test.cjs:360-393,540-559` | ✅ |
+| FR-3 | `src/terminalUtils.ts:33-43,121-146`, `src/terminalWatcher.ts:210-285` | `test/terminalUtils.test.cjs:54-74`, `test/terminalWatcher.test.cjs:184-267,442-533` | ✅ |
+| FR-4 | `package.json:46-48`, `src/extension.ts:24`, `src/terminalWatcher.ts:58,111-117,305-332` | `test/terminalWatcher.test.cjs:269-358,395-440` | ✅ |
+| FR-5 | `src/terminalUtils.ts:148-165`, `src/terminalWatcher.ts:334-345` | `test/terminalUtils.test.cjs:76-98`, `test/terminalWatcher.test.cjs:269-294` | ✅ |
+| FR-6 | `package.json:68-72`, `src/terminalWatcher.ts:347-559`, `src/terminalUtils.ts:201-257` | `test/terminalUtils.test.cjs:100-122`, `test/terminalWatcher.test.cjs:296-358,395-440,484-528` | ✅ |
+| NFR-1 | `src/terminalUtils.ts:54-67`, `src/terminalWatcher.ts:292-302,438-454` | `test/terminalUtils.test.cjs:18-39`, `test/terminalWatcher.test.cjs:322-393` | ✅ |
+| NFR-2 | `src/terminalUtils.ts:69-119`, `src/terminalWatcher.ts:124-130,170-184`, `src/extension.ts:17` | `test/terminalUtils.test.cjs:41-52`, `test/terminalWatcher.test.cjs:218-244` | ✅ |
+| NFR-3 | `package.json:5,114-121`, clean `HEAD` | Verified (`tsc`, 2x `npm test`, `make vsix`) | ✅ |
+| AC-1..AC-6 | All acceptance criteria implemented | All proven by passing tests (39/39) | ✅ |
 
 ## Findings
 ### BLOCKER
-- **F-10** `src/terminalWatcher.ts:227,245-285` & `test/terminalWatcher.test.cjs:272,319-337` — `npm test` failed on `Get Fix Tips ... (AC-6)` at line 329 (`actual: undefined, expected: true`) due to two coupled issues:
-  1. `onExecutionEnd` leaves `state.ended = false` during the 150 ms `STREAM_DRAIN_MS` wait, allowing `consumeStream` to schedule a new live trigger on an already-ended execution when `debounceMs < STREAM_DRAIN_MS`.
-  2. In `test/terminalWatcher.test.cjs:272,319`, `cooldownMs: 50` with a `25ms` sleep before `endExec` expires under minor event-loop jitter, causing a duplicate `'exit'` notification after the live trigger.
-  → Add an `ending: boolean` flag on `ExecutionState` set synchronously in `onExecutionEnd` (and checked in `scheduleLiveTrigger`), set `state.ended = true` in `dispose()`, and raise `cooldownMs` (e.g. `500` ms) in `test/terminalWatcher.test.cjs:272,319` so tests are deterministic.
+- None.
 
 ### MAJOR
 - None.
 
-### MINOR / NIT
-- `src/terminalWatcher.ts:121-130`: set `state.ended = true` on in-flight executions inside `dispose()`.
-- `src/terminalWatcher.ts:397-398`: lowercase `contentType` before `.includes('text/event-stream')`.
+### MINOR
+- None.
+
+### NIT (non-blocking)
+- `test/terminalUtils.test.cjs:124-147` — Does not explicitly exercise the >40-line / >3,000-char cap branch or custom patterns in `extractErrorSection`.
+- `docs/spec.md:163` — Assumption A-2 still mentions `{ query: string }` rather than `{ query, isPartialQuery, mode }`.
 
 ## Cross-task / contract impact (Sync findings)
-- None (working tree clean, no downstream unchecked tasks or `docs/maps/`).
+- None (no downstream unchecked tasks or `docs/maps/`).
 
 ## What is good
-- Every Iteration 1 finding (`F-01`–`F-06`) was fixed cleanly with direct test proof.
+- All Iteration 1 (`F-01`–`F-06`) and Iteration 2 (`F-10`) findings were cleanly resolved with deterministic tests (39/39 passing across repeated runs).
+- `extractErrorSection` trims noisy preceding console logs so only the error section (with minimal context) is sent to FreeLLMAPI or Chat.
+- `openFixInChat` opens an editable Agent-mode draft (`isPartialQuery: true, mode: 'agent'`) so the user always reviews/modifies before sending, and `confirmAndRunCommand` enforces a strict modal confirmation before running any suggested shell command.
+
+## Risks and trade-offs
+- Requires VS Code Shell Integration (`terminal.integrated.shellIntegration.enabled`, default on in VS Code `^1.104.0`).
+- Pre-existing `canvas` entry in `package.json` `dependencies` remains from base commit `b4e5226` (excluded from `.vsix`).
 
 ## Adjustment tasks added
-- R-05 (F-10): Guard `scheduleLiveTrigger` with `state.ending` during drain, mark `state.ended = true` in `dispose()`, lowercase `content-type` check, stabilize `cooldownMs` in `test/terminalWatcher.test.cjs`, verify `npm test` passes reliably across repeated runs, and rebuild `freellmapi-vscode-0.2.0.vsix`.
+- None.
 
-Status: CHANGES REQUESTED
+Status: REVIEW APPROVED
