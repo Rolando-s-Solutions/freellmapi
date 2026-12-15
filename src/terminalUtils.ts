@@ -60,7 +60,7 @@ export function redactSecrets(input: string, extraSecrets: readonly string[] = [
 	}
 	result = result
 		.replace(/(Authorization:\s*Bearer\s+)[^\s'"]+/gi, '$1[redacted]')
-		.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/g, '$1[redacted]')
+		.replace(/(\bBearer\s+)[A-Za-z0-9._~+/=-]{8,}/gi, '$1[redacted]')
 		.replace(/\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9]{10,}|AIza[0-9A-Za-z_-]{10,}|freellmapi-[A-Za-z0-9_-]{8,})\b/g, '[redacted]')
 		.replace(/(\b[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASSWORD)[A-Z0-9_]*\s*=\s*)(?:"[^"]*"|'[^']*'|[^\s]+)/gi, '$1[redacted]');
 	return result;

@@ -18,6 +18,7 @@ test('stripAnsi removes CSI colors, OSC 633 shell markers, and CR noise (AC-2)',
 test('redactSecrets masks API keys, Bearer tokens, provider keys, and env secrets (AC-2)', () => {
 	const raw = [
 		'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.abc.def',
+		'standalone bearer myLowerCaseToken12345',
 		'API_KEY=supersecretvalue123',
 		'DB_PASSWORD="my-password!"',
 		'token: sk-proj-1234567890abcdef',
@@ -28,6 +29,7 @@ test('redactSecrets masks API keys, Bearer tokens, provider keys, and env secret
 
 	const sanitized = redactSecrets(raw, ['freellmapi-my-secret-key']);
 	assert.doesNotMatch(sanitized, /eyJhbGciOi/);
+	assert.doesNotMatch(sanitized, /myLowerCaseToken12345/);
 	assert.doesNotMatch(sanitized, /supersecretvalue123/);
 	assert.doesNotMatch(sanitized, /my-password!/);
 	assert.doesNotMatch(sanitized, /sk-proj-1234567890abcdef/);

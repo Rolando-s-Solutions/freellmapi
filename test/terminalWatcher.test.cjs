@@ -356,3 +356,181 @@ test('Get Fix Tips calls FreeLLMAPI and requires modal confirmation before execu
 
 	watcher.dispose();
 });
+
+test('redacts inline secrets from commandLine in Chat prompts and FreeLLMAPI payloads (R-02)', async () => {
+	const h = createHarness({ 'terminalWatcher.mode': 'all' });
+	const fetchBodies = [];
+	const mockFetch = async (_url, init) => {
+		fetchBodies.push(init.body);
+		return {
+			ok: true,
+			status: 200,
+			headers: new Headers({ 'content-type': 'application/json' }),
+			json: async () => ({ choices: [{ message: { content: '{"summary":"Auth failed","tips":[]}' } }] })
+		};
+	};
+	h.setNextWarningResult('Get Fix Tips');
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 10, cooldownMs: 50, fetchImpl: mockFetch });
+	const term = { name: 'zsh' };
+
+	const exec = makeExecution('API_KEY=inlineSecret99 curl -H "Authorization: Bearer myToken99999" https://example.test', ['Error: 401\n']);
+	for (const fn of h.listeners.startExec) { fn({ terminal: term, execution: exec }); }
+	for (const fn of h.listeners.endExec) { fn({ terminal: term, execution: exec, exitCode: 1 }); }
+	await new Promise(r => setTimeout(r, 40));
+
+	assert.equal(fetchBodies.length, 1);
+	assert.doesNotMatch(fetchBodies[0], /inlineSecret99/);
+	assert.doesNotMatch(fetchBodies[0], /myToken99999/);
+	assert.match(fetchBodies[0], /API_KEY=\[redacted\]/);
+
+	h.setNextWarningResult('Fix in Chat');
+	await watcher.fixLastError();
+	const chatQuery = h.executedCommands.find(c => c.command === 'workbench.action.chat.open')?.args[0]?.query ?? '';
+	assert.doesNotMatch(chatQuery, /inlineSecret99/);
+	assert.doesNotMatch(chatQuery, /myToken99999/);
+
+	watcher.dispose();
+});
+
+test('missing API key prompts to Configure and HTTP error logs redacted error with Fix in Chat fallback (R-03)', async () => {
+	const h = createHarness({ 'terminalWatcher.mode': 'all' });
+	const watcher = new h.TerminalErrorWatcher(h.context, {
+		debounceMs: 10,
+		cooldownMs: 50,
+		fetchImpl: async () => ({
+			ok: false,
+			status: 401,
+			headers: new Headers({ 'content-type': 'application/json' }),
+			text: async () => '{"error":{"message":"bad key freellmapi-test-secret"}}'
+		})
+	});
+	const term = { name: 'zsh' };
+
+	// Empty fixLastError shows info message.
+	await watcher.fixLastError();
+	assert.equal(h.infoCalls.length, 1);
+
+	// Missing API key -> Get Fix Tips -> Configure invokes freellmapi.configure.
+	h.setApiKey(undefined);
+	let step = 0;
+	h.setWarningHandler(async () => {
+		step += 1;
+		return step === 1 ? 'Get Fix Tips' : 'Configure';
+	});
+	const exec = makeExecution('npm test', ['fail\n']);
+	for (const fn of h.listeners.startExec) { fn({ terminal: term, execution: exec }); }
+	for (const fn of h.listeners.endExec) { fn({ terminal: term, execution: exec, exitCode: 1 }); }
+	await new Promise(r => setTimeout(r, 40));
+	assert.equal(h.executedCommands.some(c => c.command === 'freellmapi.configure'), true);
+
+	// HTTP 401 error -> key redacted in OutputChannel and Fix in Chat fallback works.
+	h.setApiKey('freellmapi-test-secret');
+	step = 0;
+	h.setWarningHandler(async () => {
+		step += 1;
+		return step === 1 ? 'Get Fix Tips' : 'Fix in Chat';
+	});
+	await watcher.fixLastError();
+	const logged = h.outputLines.join('\n');
+	assert.match(logged, /\[redacted\]/);
+	assert.doesNotMatch(logged, /freellmapi-test-secret/);
+	assert.equal(h.executedCommands.some(c => c.command === 'workbench.action.chat.open'), true);
+
+	watcher.dispose();
+});
+
+test('enforces live cooldown suppression and sendText fallback when shellIntegration is absent (R-03)', async () => {
+	const h = createHarness({ 'terminalWatcher.mode': 'all' });
+	const mockFetch = async () => ({
+		ok: true,
+		status: 200,
+		headers: new Headers({ 'content-type': 'application/json' }),
+		json: async () => ({
+			choices: [{ message: { content: '{"summary":"Fix","tips":[],"suggestedCommand":"npm ci"}' } }]
+		})
+	});
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 15, cooldownMs: 250, fetchImpl: mockFetch });
+	const noShellIntTerm = { name: 'plain', shown: false, sentTexts: [], show() { this.shown = true; }, sendText(t) { this.sentTexts.push(t); } };
+
+	const exec = {
+		commandLine: { value: 'npm run dev' },
+		cwd: { fsPath: '/repo' },
+		async *read() {
+			yield 'Error: first failure\n';
+			await new Promise(r => setTimeout(r, 40));
+			yield 'Error: second failure inside cooldown\n';
+			await new Promise(r => setTimeout(r, 40));
+		}
+	};
+	for (const fn of h.listeners.startExec) { fn({ terminal: noShellIntTerm, execution: exec }); }
+	await new Promise(r => setTimeout(r, 110));
+	// Only 1 live notification despite second error arriving after debounce within cooldownMs.
+	assert.equal(h.warningCalls.length, 1);
+
+	// Verify sendText fallback when terminal lacks shellIntegration.
+	let step = 0;
+	h.setWarningHandler(async () => {
+		step += 1;
+		if (step === 1) { return 'Get Fix Tips'; }
+		if (step === 2) { return 'Run Suggested Command'; }
+		return 'Run Command';
+	});
+	await watcher.fixLastError();
+	assert.deepEqual(noShellIntTerm.sentTexts, ['npm ci']);
+
+	watcher.dispose();
+});
+
+test('drains trailing stream output on fast exit and supports SSE fallback in fetchFixTips (R-04)', async () => {
+	const h = createHarness({ 'terminalWatcher.mode': 'all' });
+	const encoder = new TextEncoder();
+	const ssePayload = [
+		'data: {"choices":[{"delta":{"content":"{\\"summary\\":\\"SSE tip\\","}}]}\n\n',
+		'data: {"choices":[{"delta":{"content":"\\"tips\\":[\\"Check env\\"],\\"suggestedCommand\\":null}"}}]}\n\n',
+		'data: [DONE]\n\n'
+	].join('');
+	const mockFetch = async () => ({
+		ok: true,
+		status: 200,
+		headers: new Headers({ 'content-type': 'text/event-stream' }),
+		body: new ReadableStream({
+			start(controller) {
+				controller.enqueue(encoder.encode(ssePayload));
+				controller.close();
+			}
+		})
+	});
+
+	let step = 0;
+	h.setWarningHandler(async () => {
+		step += 1;
+		return step === 1 ? 'Get Fix Tips' : undefined;
+	});
+	const watcher = new h.TerminalErrorWatcher(h.context, { debounceMs: 50, cooldownMs: 200, fetchImpl: mockFetch });
+	const term = { name: 'zsh' };
+
+	// Fast-failing command where endExec fires synchronously right after startExec while read() yields asynchronously.
+	const fastExec = {
+		commandLine: { value: 'node broken.js' },
+		cwd: { fsPath: '/repo' },
+		async *read() {
+			await new Promise(r => setTimeout(r, 15));
+			yield 'SyntaxError: trailing stderr line\n';
+		}
+	};
+	for (const fn of h.listeners.startExec) { fn({ terminal: term, execution: fastExec }); }
+	for (const fn of h.listeners.endExec) { fn({ terminal: term, execution: fastExec, exitCode: 1 }); }
+	await new Promise(r => setTimeout(r, 80));
+
+	const logged = h.outputLines.join('\n');
+	assert.match(logged, /SSE tip/);
+	assert.match(logged, /Check env/);
+
+	// Confirm the trailing stderr line was captured before emitError ran.
+	h.setWarningHandler(async () => 'Fix in Chat');
+	await watcher.fixLastError();
+	const chatQuery = h.executedCommands.find(c => c.command === 'workbench.action.chat.open')?.args[0]?.query ?? '';
+	assert.match(chatQuery, /SyntaxError: trailing stderr line/);
+
+	watcher.dispose();
+});

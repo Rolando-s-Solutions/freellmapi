@@ -87,3 +87,17 @@ Baseline: tsc ✔ · tests 33 passed / 0 failed
 - Review: Spec ✅ (F-01, NFR-3) · Code quality ✅
 - Checks: tsc ✔ test ✔ (33 passed)
 - Commit: `chore(usage): commit pending UsageStatus and provider changes for clean HEAD [R-01]`
+
+### R-02..R-04 Review adjustment fixes & tests — DONE
+- Files: src/terminalUtils.ts, src/terminalWatcher.ts, test/terminalUtils.test.cjs, test/terminalWatcher.test.cjs
+- Fixes: redacted `commandLine` secrets in `emitError`, case-insensitive standalone `Bearer` redaction, stream drain (`STREAM_DRAIN_MS = 150`) before exit error, SSE fallback (`extractSseCompletionText`) in `fetchFixTips`
+- Tests: 4 new tests covering commandLine redaction, missing API key -> Configure, HTTP 401 redacted log + Fix in Chat fallback, live cooldown suppression, empty `fixLastError()`, `sendText` fallback, fast-exit stream drain, and SSE fallback
+- Review: Spec ✅ (F-02..F-06) · Code quality ✅
+- Checks: clean rebuild ✔ · tsc ✔ · test ✔ (37 passed, 0 failed, 949 ms) · make vsix ✔ (`freellmapi-vscode-0.2.0.vsix`, 56.76 KB)
+- Commit: `fix(terminal): redact commandLine, drain stream on exit, add SSE fallback and tests [R-02][R-03][R-04]`
+
+### Final verification (Run 3)
+- Clean rebuild (`rm -rf out && npm run compile`) ✔ · `npx tsc --noEmit` ✔ · `npm test` ✔ (37 passed / 0 failed, 949 ms) · `make vsix` ✔ (`freellmapi-vscode-0.2.0.vsix`)
+- Working tree clean; all tasks T-01..T-15 and R-01..R-04 are [x]
+
+Status: BUILD PASSED

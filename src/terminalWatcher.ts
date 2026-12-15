@@ -16,6 +16,7 @@ const API_KEY_SECRET = 'freellmapi.apiKey';
 const TOGGLE_COMMAND = 'freellmapi.toggleTerminalWatcher';
 const DEFAULT_DEBOUNCE_MS = 1_500;
 const DEFAULT_COOLDOWN_MS = 10_000;
+const STREAM_DRAIN_MS = 150;
 const REQUEST_TIMEOUT_MS = 30_000;
 
 export type TerminalWatcherMode = 'off' | 'dedicated' | 'all';
@@ -33,6 +34,7 @@ interface ExecutionState {
 	commandLine: string;
 	cwd?: string;
 	buffer: OutputBuffer;
+	streamPromise?: Promise<void>;
 	debounceTimer?: ReturnType<typeof setTimeout>;
 	lastLiveTriggerAt: number;
 	liveTriggered: boolean;
@@ -197,7 +199,7 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 			ended: false
 		};
 		this.activeExecutions.set(event.execution, state);
-		void this.consumeStream(event.execution, state);
+		state.streamPromise = this.consumeStream(event.execution, state);
 	}
 
 	private async consumeStream(execution: vscode.TerminalShellExecution, state: ExecutionState): Promise<void> {
@@ -246,6 +248,24 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		if (!state) {
 			return;
 		}
+		if (state.debounceTimer) {
+			clearTimeout(state.debounceTimer);
+			state.debounceTimer = undefined;
+		}
+		void this.finalizeExecutionEnd(event, state);
+	}
+
+	private async finalizeExecutionEnd(
+		event: vscode.TerminalShellExecutionEndEvent,
+		state: ExecutionState
+	): Promise<void> {
+		// Briefly allow execution.read() to drain trailing stderr chunks on fast-failing commands.
+		if (state.streamPromise) {
+			await Promise.race([
+				state.streamPromise,
+				new Promise<void>(resolve => setTimeout(resolve, STREAM_DRAIN_MS))
+			]);
+		}
 		state.ended = true;
 		if (state.debounceTimer) {
 			clearTimeout(state.debounceTimer);
@@ -261,7 +281,7 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		if (state.liveTriggered && Date.now() - state.lastLiveTriggerAt < this.cooldownMs) {
 			return;
 		}
-		void this.emitError(state, 'exit', event.exitCode);
+		await this.emitError(state, 'exit', event.exitCode);
 	}
 
 	private async emitError(
@@ -270,9 +290,11 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		exitCode?: number
 	): Promise<void> {
 		const apiKey = await this.context.secrets.get(API_KEY_SECRET);
-		const sanitizedOutput = redactSecrets(state.buffer.getText(), apiKey ? [apiKey] : []);
+		const extraSecrets = apiKey ? [apiKey] : [];
+		const sanitizedCommand = redactSecrets(state.commandLine || '(unknown command)', extraSecrets);
+		const sanitizedOutput = redactSecrets(state.buffer.getText(), extraSecrets);
 		const errorContext: TerminalErrorContext = {
-			commandLine: state.commandLine || '(unknown command)',
+			commandLine: sanitizedCommand,
 			cwd: state.cwd,
 			exitCode,
 			output: sanitizedOutput,
@@ -372,6 +394,11 @@ export class TerminalErrorWatcher implements vscode.Disposable {
 		if (!response.ok) {
 			throw new Error(errorMessageFromResponse(response.status, await response.text(), apiKey));
 		}
+		const contentType = response.headers.get('content-type') ?? '';
+		if (contentType.includes('text/event-stream')) {
+			const content = await extractSseCompletionText(response.body);
+			return parseFixTipsResponse(content);
+		}
 		const payload: unknown = await response.json();
 		const content = extractCompletionText(payload);
 		return parseFixTipsResponse(content);
@@ -455,6 +482,80 @@ function extractCompletionText(payload: unknown): string {
 		}
 	}
 	throw new Error('FreeLLMAPI returned an empty response.');
+}
+
+async function extractSseCompletionText(stream: ReadableStream<Uint8Array> | null): Promise<string> {
+	if (!stream) {
+		throw new Error('FreeLLMAPI returned an empty streaming response.');
+	}
+	const reader = stream.getReader();
+	const decoder = new TextDecoder();
+	const contentParts: string[] = [];
+	const reasoningParts: string[] = [];
+	let buffer = '';
+
+	const consumeLine = (line: string): void => {
+		if (!line.startsWith('data:')) {
+			return;
+		}
+		const data = line.slice(5).trim();
+		if (!data || data === '[DONE]') {
+			return;
+		}
+		const parsed: unknown = JSON.parse(data);
+		if (!isRecord(parsed)) {
+			return;
+		}
+		if (isRecord(parsed.error)) {
+			const message = typeof parsed.error.message === 'string'
+				? parsed.error.message
+				: 'The model returned an error.';
+			throw new Error(message);
+		}
+		const choices = Array.isArray(parsed.choices) ? parsed.choices : [];
+		for (const choice of choices) {
+			if (!isRecord(choice)) {
+				continue;
+			}
+			const delta = isRecord(choice.delta) ? choice.delta : choice.message;
+			if (!isRecord(delta)) {
+				continue;
+			}
+			if (typeof delta.content === 'string') {
+				contentParts.push(delta.content);
+			}
+			if (typeof delta.reasoning === 'string') {
+				reasoningParts.push(delta.reasoning);
+			}
+		}
+	};
+
+	try {
+		while (true) {
+			const { value, done } = await reader.read();
+			if (done) {
+				break;
+			}
+			buffer += decoder.decode(value, { stream: true });
+			let idx: number;
+			while ((idx = buffer.indexOf('\n')) !== -1) {
+				consumeLine(buffer.slice(0, idx).replace(/\r$/, ''));
+				buffer = buffer.slice(idx + 1);
+			}
+		}
+		buffer += decoder.decode();
+		if (buffer.length > 0) {
+			consumeLine(buffer.replace(/\r$/, ''));
+		}
+	} finally {
+		reader.releaseLock();
+	}
+
+	const text = contentParts.join('').trim() || reasoningParts.join('').trim();
+	if (!text) {
+		throw new Error('FreeLLMAPI returned an empty streaming response.');
+	}
+	return text;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
