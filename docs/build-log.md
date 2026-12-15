@@ -37,3 +37,15 @@ Baseline: tsc ✔ · tests 5 passed / 0 failed
 - All tasks T-01…T-10 are [x]; AC-1…AC-6 each covered by at least one passing test
 
 Status: BUILD PASSED
+
+## Run 2 — 2026-12-15T13:50
+Base commit: b4e5226641966cd69e7bbf6e78ba758859d63682 (branch `fix/freellmapi-communication`)
+Toolchain: TypeScript 5.9 · typecheck `npx tsc --noEmit` · build `npm run compile` · test `npm test` · package `make vsix`
+Baseline: tsc ✔ · tests 22 passed / 0 failed (428 ms)
+
+### T-11 Pure terminal output sanitization, buffering, error detection & prompt/tips parsing — DONE
+- Files: src/terminalUtils.ts, test/terminalUtils.test.cjs
+- Tests: 7 unit tests covering ANSI/OSC stripping, secret redaction, bounded output buffer, built-in + custom regex error matching (invalid regex safe), exit-code filter, Chat prompt generation, and JSON/fenced-JSON/markdown tips parsing
+- Review: Spec ✅ (FR-2, FR-3, FR-5, FR-6, AC-2..AC-4) · Code quality ✅ (pure functions, bounded memory, zero deps)
+- Checks: tsc ✔ test ✔ (29 passed, 362 ms)
+- Commit: `feat(terminal): add pure output sanitization, error detection and tips utils [T-11]`
